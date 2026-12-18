@@ -3838,11 +3838,14 @@ def _jev_tier_candidates(quota):
     if quota is None:
         quota = quota_snapshot()
     buckets = {t: [] for t in JEV_TIERS}
+    live_ids = set(all_public_model_ids())  # fantasmas da curadoria nunca entram
     seen = set()
 
     def add(tier, public_id):
         pub = str(public_id or "").strip()
         if not pub or is_jev_pseudo(pub) or pub in seen:
+            return
+        if pub not in live_ids:  # curadoria valida contra o catalogo ao vivo
             return
         if _jev_quota_blocked(pub, quota):
             return
