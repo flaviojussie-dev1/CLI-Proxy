@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("OPENCODE_BIN", "/bin/echo")
+os.environ["PROXY_CURATED_URL"] = ""  # testes: dataset remoto desligado
 os.environ.setdefault("MUSE_BIN", "/bin/echo")
 os.environ.setdefault("MUSE_PROXY_KEY_FILE", "/tmp/cli-proxy-test-api-key")
 # Isola os testes da lista curada real da maquina (jev-models.json).

@@ -3752,6 +3752,46 @@ _JEV_NON_CHAT_RE = re.compile(
     re.IGNORECASE)
 
 
+_CURATED_REMOTE_CACHE = {"ts": 0, "data": None}
+_CURATED_URL_DEFAULT = "https://raw.githubusercontent.com/flaviojussie-dev1/CLI-Proxy/main/curated/jev-models.json"
+_env_curated = os.environ.get("PROXY_CURATED_URL")
+# nao definida -> default (GitHub); definida vazia -> desligada (testes/off)
+CURATED_URL = _CURATED_URL_DEFAULT if _env_curated is None else _env_curated.strip()
+
+
+def _curated_remote_dataset():
+    """Dataset curado versionado no GitHub (cache 1h, stale-on-error).
+    Formato: {"tiers": {"nano": [...], ...}, "strengths": {...}}."""
+    now = time.time()
+    if not CURATED_URL:
+        return None
+    if now - _CURATED_REMOTE_CACHE["ts"] < 3600 and _CURATED_REMOTE_CACHE["data"] is not None:
+        return _CURATED_REMOTE_CACHE["data"]
+    data = None
+    try:
+        req = urllib.request.Request(CURATED_URL, headers={"User-Agent": "cli-proxy/1.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        tiers = payload.get("tiers") or {}
+        out = {}
+        for tier in JEV_TIERS:
+            items = tiers.get(tier)
+            if isinstance(items, list):
+                out[tier] = [str(m).strip() for m in items if str(m).strip()]
+        if any(out.values()):
+            data = out
+    except Exception:
+        pass
+    _CURATED_REMOTE_CACHE.update(ts=now, data=data)
+    return data
+
+
+def _jev_model_strengths():
+    """Forcas por modelo do dataset remoto (p/ boost no shortlist)."""
+    data = _curated_remote_dataset()
+    return data.get("strengths", {}) if isinstance(data, dict) else {}
+
+
 def _jev_curated_order():
     # Lista curada opcional (~/.config/cli-proxy/jev-models.json ou
     # PROXY_JEV_MODELS_FILE): {"cheap": [...], "balanced": [...],
@@ -3760,6 +3800,9 @@ def _jev_curated_order():
     # funcionando como rede de seguranca para nada-curado).
     path = os.environ.get("PROXY_JEV_MODELS_FILE", "").strip() \
         or os.path.expanduser("~/.config/cli-proxy/jev-models.json")
+    remote = _curated_remote_dataset()
+    if remote:
+        return remote  # dataset versionado no GitHub manda quando disponivel
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
