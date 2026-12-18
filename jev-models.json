@@ -1,0 +1,113 @@
+{
+  "_schema": "cli-proxy/curated-v1",
+  "_descricao": "Dataset de curadoria do roteador Jev: tiers (nano/cheap/balanced/premium), ordem de preferencia e strengths por modelo. Consumido ao vivo pelo CLI Proxy via PROXY_CURATED_URL.",
+  "tiers": {
+    "nano": [
+      "muse-spark-1.3",
+      "antigravity/flash-lite",
+      "opencode/opencode/flint-v1.1-free",
+      "opencode/opencode/iceman-free",
+      "groq/allam-2-7b",
+      "groq/qwen/qwen3.8-27b",
+      "groq/qwen/qwen3.6-27b",
+      "groq/openai/gpt-oss-20b"
+    ],
+    "cheap": [
+      "opencode/opencode/deepseek-v4.1-flash-free",
+      "opencode/opencode/mimo-v2.6-flash-free",
+      "opencode/opencode/hy4-flash-free",
+      "opencode/opencode/nemotron-3.5-lightning-free",
+      "opencode/opencode/subq-savant-1.4-free",
+      "opencode/opencode/iceman-free",
+      "opencode/opencode/flint-v1.1-free",
+      "antigravity/flash-lite",
+      "opencode/opencode/muse-ember-1.1-free",
+      "opencode/opencode/nemotron-3.5-super-vl-free"
+    ],
+    "balanced": [
+      "muse-ember-1.1",
+      "opencode",
+      "antigravity/gemini-4-hydrogen-low",
+      "antigravity/gemini-4-hydrogen-medium",
+      "antigravity/gemini-4-hydrogen-high",
+      "antigravity/gemini-4-hydrogen-xhigh",
+      "antigravity/gemini-4-neon-low",
+      "antigravity/gemini-4-neon-medium",
+      "antigravity/gemini-4-carbon-low",
+      "antigravity/gemini-4-carbon-medium",
+      "antigravity/pro",
+      "agnes-ai/agnes-2.5-flash",
+      "agnes-ai/agnes-3.0-flash",
+      "xiamo-mimo/mimo-v2.6-flash",
+      "z-ai/glm-5.3-flash",
+      "z-ai/glm-4.5-air"
+    ],
+    "premium": [
+      "claude",
+      "codex",
+      "antigravity/claude-sonnet-5-5-medium",
+      "antigravity/claude-sonnet-5-5-high",
+      "antigravity/claude-opus-5-5-low",
+      "antigravity/claude-opus-5-5-medium",
+      "antigravity/claude-opus-5-5-high",
+      "muse-wonder-1.0",
+      "z-ai/glm-5.4",
+      "z-ai/glm-5.2",
+      "xiamo-mimo/mimo-v2.6-pro",
+      "antigravity/gemini-pro-orchestrator"
+    ]
+  },
+  "strengths": {
+    "claude": [
+      "planning",
+      "coding",
+      "audit",
+      "ux"
+    ],
+    "codex": [
+      "coding",
+      "audit"
+    ],
+    "antigravity/gemini-pro-orchestrator": [
+      "planning",
+      "ux"
+    ],
+    "antigravity/claude-opus-5-5-high": [
+      "coding",
+      "audit",
+      "planning"
+    ],
+    "antigravity/claude-sonnet-5-5-medium": [
+      "coding",
+      "general"
+    ],
+    "groq/openai/gpt-oss-120b": [
+      "coding",
+      "audit"
+    ],
+    "opencode/opencode/deepseek-v4.1-flash-free": [
+      "coding",
+      "general"
+    ],
+    "muse-ember-1.1": [
+      "planning",
+      "general"
+    ],
+    "muse-spark-1.3": [
+      "short"
+    ],
+    "groq/allam-2-7b": [
+      "short"
+    ],
+    "antigravity/flash-lite": [
+      "short"
+    ]
+  },
+  "policies": {
+    "reserva_percent": {
+      "gemini-antigravity": 5,
+      "padrao": 10
+    },
+    "nano_max_chars": 1200
+  }
+}
