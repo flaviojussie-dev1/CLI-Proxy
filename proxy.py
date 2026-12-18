@@ -3768,6 +3768,7 @@ def _curated_remote_dataset():
     if now - _CURATED_REMOTE_CACHE["ts"] < 3600 and _CURATED_REMOTE_CACHE["data"] is not None:
         return _CURATED_REMOTE_CACHE["data"]
     data = None
+    source = "remote"
     try:
         req = urllib.request.Request(CURATED_URL, headers={"User-Agent": "cli-proxy/1.0", "Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=10) as resp:
@@ -3782,7 +3783,7 @@ def _curated_remote_dataset():
             data = out
     except Exception:
         pass
-    _CURATED_REMOTE_CACHE.update(ts=now, data=data)
+    _CURATED_REMOTE_CACHE.update(ts=now, data=data, source=source)
     return data
 
 
@@ -3838,14 +3839,17 @@ def _jev_tier_candidates(quota):
     if quota is None:
         quota = quota_snapshot()
     buckets = {t: [] for t in JEV_TIERS}
-    live_ids = set(all_public_model_ids())  # fantasmas da curadoria nunca entram
+    # Fantasmas do dataset REMOTO nunca entram (validados contra o catalogo
+    # ao vivo). Sementes padrao e cadastro local sao confiaveis.
+    validate_curated = _CURATED_REMOTE_CACHE.get("source") == "remote"
+    live_ids = set(all_public_model_ids())
     seen = set()
 
     def add(tier, public_id):
         pub = str(public_id or "").strip()
         if not pub or is_jev_pseudo(pub) or pub in seen:
             return
-        if pub not in live_ids:  # curadoria valida contra o catalogo ao vivo
+        if validate_curated and pub not in live_ids:
             return
         if _jev_quota_blocked(pub, quota):
             return
