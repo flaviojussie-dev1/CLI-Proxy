@@ -3768,7 +3768,7 @@ def _jev_curated_order():
     if not isinstance(data, dict):
         return {}
     out = {}
-    for tier in ("cheap", "balanced", "premium"):
+    for tier in JEV_TIERS:
         items = data.get(tier)
         if isinstance(items, list):
             out[tier] = [str(m).strip() for m in items if str(m).strip()]
