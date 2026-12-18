@@ -791,6 +791,51 @@ def _xiaomi_monthly_pace_block(public_id):
     return used > frac * budget + 0.10 * budget
 
 
+def db_cost_used(prefix, since_ts):
+    """USD faturado (soma de cost_usd) em modelos com o prefixo desde since_ts."""
+    if not _DB_OK:
+        return 0.0
+    try:
+        with _DB_LOCK:
+            row = _DB_CONN.execute(
+                "SELECT SUM(COALESCE(cost_usd,0)) FROM requests"
+                " WHERE ts > ? AND model_used LIKE ?", (since_ts, prefix + "%")).fetchone()
+        return float(row[0] or 0.0)
+    except Exception:
+        return 0.0
+
+
+def _deepseek_usd_pace_block(public_id):
+    """Pacing por USD do plano DeepSeek: cada recarga (PROXY_DEEPSEEK_BUDGET_USD,
+    padrao 1.99) deve durar no minimo PROXY_DEEPSEEK_MIN_DAYS (padrao 15).
+    Gasto (SQLite) > decorrido*orcamento + margem 5% -> fora do Jev."""
+    pub = str(public_id or "").lower()
+    if "deepseek" not in pub:
+        return False
+    try:
+        budget = float(os.environ.get("PROXY_DEEPSEEK_BUDGET_USD", "1.99"))
+    except ValueError:
+        budget = 1.99
+    try:
+        days = max(1.0, float(os.environ.get("PROXY_DEEPSEEK_MIN_DAYS", "15")))
+    except ValueError:
+        days = 15.0
+    topup_raw = os.environ.get("PROXY_DEEPSEEK_TOPUP_DATE", "").strip()
+    from datetime import datetime, timezone
+    try:
+        anchor = datetime.fromisoformat(topup_raw.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        anchor = time.time()  # sem data: janela comeca agora
+    now = time.time()
+    window_s = days * 86400
+    # janelas deslizantes de 15d ancoradas na recarga
+    while anchor + window_s <= now:
+        anchor += window_s
+    frac = max(0.0, min(1.0, (now - anchor) / window_s))
+    spent = db_cost_used("deepseek", anchor)
+    return spent > frac * budget + 0.05 * budget
+
+
 def db_probe_last(model, max_age_s=7 * 86400):
     """Ultimo veredito de sonda do modelo, se recente (dedupe semanal)."""
     if not _DB_OK:
@@ -3149,6 +3194,9 @@ def _jev_quota_blocked(public_id, quota):
         return True
     # pacing mensal por TOKENS do plano Xiaomi mimo (Lite Monthly Plan)
     if _xiaomi_monthly_pace_block(public_id):
+        return True
+    # pacing por USD do plano DeepSeek (recarga deve durar >= 15 dias)
+    if _deepseek_usd_pace_block(public_id):
         return True
     return False
 
