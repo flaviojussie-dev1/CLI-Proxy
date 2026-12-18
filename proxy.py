@@ -551,6 +551,11 @@ CREATE TABLE IF NOT EXISTS jev_decisions (
   suggested TEXT, applied INTEGER, ok INTEGER, latency_ms REAL, error TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jev_ts ON jev_decisions(ts);
+CREATE TABLE IF NOT EXISTS quota_samples (
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, grp TEXT NOT NULL,
+  bucket TEXT NOT NULL, used_percent REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quota_samples ON quota_samples(grp, bucket, ts);
 CREATE TABLE IF NOT EXISTS probes (
   id INTEGER PRIMARY KEY, ts REAL NOT NULL, model TEXT NOT NULL,
   verdict TEXT, detail TEXT, cost_usd REAL
@@ -1764,6 +1769,32 @@ def quota_snapshot(refresh=False):
     return result
 
 
+def _quota_sample_record(grp, detail):
+    """Amostra used_percent dos buckets (futuro do pacing preditivo)."""
+    if not _DB_OK or not isinstance(detail, dict):
+        return
+    try:
+        now = time.time()
+        rows = []
+        for g in detail.get("groups") or []:
+            if not isinstance(g, dict):
+                continue
+            gname = str(g.get("name") or "").lower()
+            for bk in g.get("buckets") or []:
+                if isinstance(bk, dict) and bk.get("used_percent") is not None:
+                    rows.append((now, gname, str(bk.get("id") or ""), float(bk["used_percent"])))
+        if rows:
+            with _DB_LOCK:
+                _DB_CONN.executemany(
+                    "INSERT INTO quota_samples (ts, grp, bucket, used_percent)"
+                    " VALUES (?,?,?,?)", rows)
+                _DB_CONN.execute(
+                    "DELETE FROM quota_samples WHERE ts < ?", (now - 30 * 86400,))
+                _DB_CONN.commit()
+    except Exception:
+        pass
+
+
 def model_quota_state(public_id, quota=None):
     """Estado de cota p/ um id: limited (cooldown) | ok (leitura viva) |
     unknown (sem fonte viva; comum nos logins por assinatura)."""
@@ -1774,6 +1805,7 @@ def model_quota_state(public_id, quota=None):
         quota = quota_snapshot()
     group = model_provider_group(public_id or "")
     if group == "antigravity" and quota.get("antigravity"):
+        _quota_sample_record("antigravity", quota["antigravity"])
         return {"state": "ok", "source": "agy-usage", "detail": quota["antigravity"]}
     if group == "opencode" and quota.get("opencode-go"):
         return {"state": "ok", "source": "opencode-go", "detail": quota["opencode-go"]}
@@ -3254,6 +3286,44 @@ def _weekly_window_elapsed_fraction(bucket):
     return (now - start) / max(window_s, 1.0)
 
 
+def _weekly_pace_overshoot_forecast(bucket, used_pct):
+    """Projecao: taxa de queima real (amostras do SQLite) x tempo restante.
+    Estoura a reserva (plans.json: reserva_percent, padrao 5%)? -> True.
+    Sem amostras suficientes -> False (cai no pacing reativo)."""
+    reset_raw = bucket.get("resets_at") or bucket.get("reset_time") or bucket.get("resetsAt")
+    if not reset_raw:
+        return False
+    try:
+        from datetime import datetime
+        reset = datetime.fromisoformat(str(reset_raw).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return False
+    left = reset - time.time()
+    if left <= 0 or left > 8 * 86400:
+        return False
+    bid = str(bucket.get("id") or "")
+    grp = str(bucket.get("_grp") or "gemini models")
+    try:
+        with _DB_LOCK:
+            rows = _DB_CONN.execute(
+                "SELECT ts, used_percent FROM quota_samples"
+                " WHERE grp = ? AND bucket = ? AND ts > ? ORDER BY ts",
+                (grp, bid, time.time() - 3 * 86400)).fetchall()
+    except Exception:
+        return False
+    if len(rows) < 2:
+        return False
+    dt = rows[-1][0] - rows[0][0]
+    if dt < 3600:  # precisa de historico com alguma duração
+        return False
+    slope = (rows[-1][1] - rows[0][1]) / dt  # pct por segundo
+    if slope <= 0:
+        return False
+    reserve = _plan_cfg("gemini-antigravity", "reserva_percent", 5)
+    projected = used_pct + slope * left
+    return projected > (100.0 - reserve)
+
+
 def _jev_quota_blocked(public_id, quota):
     # Cooldown ja barra na hora; aqui so cota viva saturada (100%).
     b, l = cooldown_key_for_public(public_id)
@@ -3304,6 +3374,10 @@ def _jev_quota_blocked(public_id, quota):
                     if frac is None:
                         continue
                     if pct > frac * 100.0 + _weekly_pace_margin():
+                        return True
+                    # PREDITIVO: com >= 2 amostras na janela, projeta a taxa
+                    # de queima real ate o reset; se estourar a reserva, trava.
+                    if _weekly_pace_overshoot_forecast(bk, pct):
                         return True
             return False
         return False
