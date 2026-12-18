@@ -813,6 +813,7 @@ def _xiaomi_monthly_pace_block(public_id):
     if not (pub.startswith("xiamo-mimo/") or "mimo" in pub.split("/")[-1]):
         return False
     try:
+        cfg = _plans().get("xiaomi-mimo") or {}
         budget = float(cfg.get("orcamento_tokens",
                                os.environ.get("PROXY_XIAOMI_MONTHLY_TOKENS", "4100000000")))
     except (TypeError, ValueError):
