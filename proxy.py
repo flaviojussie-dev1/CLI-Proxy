@@ -5850,8 +5850,56 @@ class Handler(BaseHTTPRequestHandler):
                 break
 
 
+def _cooldown_recheck_loop(interval_s=3600):
+    """Re-teste horario de modelos desabilitados (cooldown por 429/quota).
+
+    Para cada entrada ativa de cooldown, faz uma chamada minima (max_tokens=1)
+    via roteamento interno: 200 OK -> cooldown liberado na hora (nao espera o
+    backoff expirar); falha -> cooldown segue. Cada sonda fica no SQLite.
+    """
+    while True:
+        time.sleep(interval_s)
+        try:
+            with _COOLDOWNS_LOCK:
+                pending = [ent.get("trigger_model") or m
+                           for (_b, _m), ent in list(_COOLDOWNS.items())
+                           if ent.get("until", 0) > time.time()]
+            models = list(dict.fromkeys(str(m) for m in pending if m))
+            if not models:
+                continue
+            key = jev_api_key() or ""
+            recovered = []
+            for model in models:
+                if is_jev_pseudo(model) or _JEV_NON_CHAT_RE.search(model):
+                    continue
+                body = json.dumps({"model": model, "max_tokens": 1, "temperature": 0,
+                                   "messages": [{"role": "user", "content": "ping"}]}).encode("utf-8")
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{PORT}/v1/chat/completions", data=body, method="POST",
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+                try:
+                    with urllib.request.urlopen(req, timeout=120) as resp:
+                        ok = resp.status == 200
+                except Exception:
+                    ok = False
+                if ok:
+                    recovered.append(model)
+                    with _COOLDOWNS_LOCK:
+                        for (b, m) in list(_COOLDOWNS.keys()):
+                            ent = _COOLDOWNS[(b, m)]
+                            if (ent.get("trigger_model") or m) == model:
+                                _COOLDOWNS.pop((b, m), None)
+                    db_probe_record(model, "recovered", "re-teste horario: modelo voltou")
+            if recovered:
+                print(f"llm-proxy: re-teste horario liberou cooldown de: {', '.join(recovered)}",
+                      file=sys.stderr)
+        except Exception:
+            pass  # rotina nunca derruba o proxy
+
+
 def main():
     threading.Thread(target=fetch_price_catalog, kwargs={"refresh": True}, daemon=True).start()
+    threading.Thread(target=_cooldown_recheck_loop, daemon=True).start()
     _quota_refresh_async()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"llm-proxy no ar: http://{HOST}:{PORT}/v1  muse={len(MODELS)} opencode={len(OPENCODE_MODELS)} modelos", file=sys.stderr)
