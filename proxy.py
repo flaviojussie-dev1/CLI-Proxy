@@ -3339,7 +3339,7 @@ PUBLIC_MODELS = (list(MODELS)
 # Qualquer falha = fail-open p/ a rota deterministica atual.
 JEV_CHEAP_FITS_YES = 0.7
 JEV_CHEAP_FITS_NO = 0.3
-JEV_TIERS = ("cheap", "balanced", "premium")
+JEV_TIERS = ("nano", "cheap", "balanced", "premium")
 
 
 def _weekly_pace_margin():
@@ -3695,6 +3695,12 @@ def _jev_classify_tier(pub, pricing):
     # Tier inicial de UM modelo descoberto. Preco do catalogo manda quando
     # existe; sem preco (assinatura/local), heuristica de nome + grupo.
     low = str(pub or "").strip().lower()
+    core = low.rsplit("/", 1)[-1]
+    simple = ("spark", "flash-lite", "flint", "iceman", "allam",
+              "nano", "mini-7b", "lightning", "snap")
+    if any(t in core for t in simple) or "-free" in low and any(
+            t in core for t in ("flint", "iceman", "spark")):
+        return "nano"
     if "-free" in low:
         return "cheap"
     # Politica de familia manda antes do preco: Anthropic (inclusive
@@ -3781,7 +3787,7 @@ def _jev_tier_candidates(quota):
     # subida (lista do Muse/OpenCode via CLI).
     if quota is None:
         quota = quota_snapshot()
-    buckets = {"cheap": [], "balanced": [], "premium": []}
+    buckets = {t: [] for t in JEV_TIERS}
     seen = set()
 
     def add(tier, public_id):
@@ -3794,7 +3800,7 @@ def _jev_tier_candidates(quota):
         buckets[tier].append(pub)
 
     # Lista curada primeiro (ordem = preferencia), depois sementes padrao.
-    for tier in ("cheap", "balanced", "premium"):
+    for tier in JEV_TIERS:
         for pub in _jev_curated_order().get(tier, []):
             add(tier, pub)
     # Sementes preferidas padrao (quando nao cobertas pela lista curada).
