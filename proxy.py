@@ -2953,6 +2953,7 @@ def _fetch_provider_models(name, refresh=False):
             payload = json.loads(resp.read().decode("utf-8") or "{}")
         ids = list(static_ids)
         reported = {}
+        tiers = {}
         only = bool(cfg.get("only_models"))
         # tolerante a formatos: {"data":[...]} ou lista pura; id pode vir
         # como "id", "model" ou "name" (ex.: Pollinations).
@@ -2970,11 +2971,15 @@ def _fetch_provider_models(name, refresh=False):
             pr = _provider_item_pricing(item)
             if pr is not None:
                 reported[mid] = pr
+            if isinstance(item.get("tier"), str):
+                tiers[mid] = item["tier"]
         # anonimo: so oferece o que o gateway confirma disponivel AGORA e
         # que e free de facto (:free/-free no id ou preco 0 declarado).
         if cfg.get("anonymous_free_only"):
             def _anon_free(mid):
                 low = mid.lower()
+                if tiers.get(mid) == "anonymous":  # ex.: Pollinations
+                    return True
                 return (":free" in low or low.endswith("-free") or low.endswith("/free")
                         or "auto/free" in low
                         or (reported.get(mid) or {}).get("input") == 0)
