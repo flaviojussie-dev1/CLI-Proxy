@@ -2975,7 +2975,9 @@ def _fetch_provider_models(name, refresh=False):
                 tiers[mid] = item["tier"]
         # anonimo: so oferece o que o gateway confirma disponivel AGORA e
         # que e free de facto (:free/-free no id ou preco 0 declarado).
-        if cfg.get("anonymous_free_only"):
+        if cfg.get("anonymous_free_only") and items:
+            # so filtra quando o gateway respondeu com catalogo; se caiu/404,
+            # mantem o pin estatico como fallback de emergencia.
             def _anon_free(mid):
                 low = mid.lower()
                 if tiers.get(mid) == "anonymous":  # ex.: Pollinations
