@@ -226,12 +226,17 @@ class JevUnitTests(unittest.TestCase):
             "codex/gpt-x-mini", "codex/gpt-x",
             "claude/claude-haiku-4-5", "claude/claude-opus-4-6",
         ]
-        tiers = proxy_mod._jev_tier_candidates({"cooldowns": []})
+        # simula hub do antigravity AO VIVO (agy_models com lista real);
+        # sem isso, o grupo inteiro sairia do catalogo (sem fantasmas).
+        orig_agy = proxy_mod.agy_models
+        proxy_mod.agy_models = lambda: ["flash", "some-ultra"]
+        try:
+            tiers = proxy_mod._jev_tier_candidates({"cooldowns": []})
+        finally:
+            proxy_mod.agy_models = orig_agy
         flat = {pub: tier for tier, pubs in tiers.items() for pub in pubs}
-        # hub do antigravity fechado no teste: modelos dele (incl. o alias
-        # nu) saem do catalogo — sem lista ao vivo nao se ofertam fantasmas.
         for pub in proxy_mod.PUBLIC_MODELS:
-            if pub == "antigravity" or pub.startswith("antigravity/"):
+            if pub == "antigravity":  # alias nu nao e modelo
                 self.assertNotIn(pub, flat, pub)
                 continue
             self.assertIn(pub, flat, pub)
