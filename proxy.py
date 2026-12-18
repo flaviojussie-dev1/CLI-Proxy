@@ -520,7 +520,9 @@ _DB_OK = False
 
 def _db_connect():
     import sqlite3
-    conn = sqlite3.connect(DB_FILE, timeout=5)
+    # check_same_thread=False: handlers HTTP rodam em threads do servidor;
+    # acesso serializado por _DB_LOCK.
+    conn = sqlite3.connect(DB_FILE, timeout=5, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
