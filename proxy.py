@@ -2977,8 +2977,12 @@ def _fetch_provider_models(name, refresh=False):
         # que e free de facto (:free/-free no id ou preco 0 declarado).
         if cfg.get("anonymous_free_only") and items:
             # so filtra quando o gateway respondeu com catalogo; se caiu/404,
-            # mantem o pin estatico como fallback de emergencia.
+            # mantem o pin estatico como fallback de emergencia. IDs fixados
+            # no pin (only_models) nunca sao descartados.
+            static_set = set(static_ids)
             def _anon_free(mid):
+                if mid in static_set:
+                    return True
                 low = mid.lower()
                 if tiers.get(mid) == "anonymous":  # ex.: Pollinations
                     return True
