@@ -2440,7 +2440,10 @@ def agy_models():
     if found:
         _agy_models_cache.update(ts=time.time(), models=found)
         return list(found)
-    return list(ANTIGRAVITY_FALLBACK_MODELS)
+    # SEM FALLBACK: listar modelos inexistentes gerava falha garantida.
+    # Hub fechado = Antigravity sai do catalogo ate o hub trazer a lista real.
+    _agy_models_cache.update(ts=time.time(), models=[])
+    return []
 
 
 def agy_wait_hub(seconds=40):
@@ -3178,8 +3181,9 @@ def grouped_model_ids(ids):
 def all_public_model_ids(refresh=False):
     ids = list(PUBLIC_MODELS)
     fresh = agy_models()
-    if fresh and list(fresh) != list(ANTIGRAVITY_FALLBACK_MODELS):
-        ids = [m for m in ids if not m.startswith("antigravity/")] + [f"antigravity/{m}" for m in fresh]
+    ids = [m for m in ids if not m.startswith("antigravity/") and m != "antigravity"]
+    if fresh:
+        ids = ids + [f"antigravity/{m}" for m in fresh]
     seen, out = set(), []
     extra_ids = ([JEV_ROUTER_ID] if jev_enabled() else []) + compat_public_ids(refresh=refresh)
     for mid in ids + extra_ids:

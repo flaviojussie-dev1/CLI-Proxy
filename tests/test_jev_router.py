@@ -228,7 +228,12 @@ class JevUnitTests(unittest.TestCase):
         ]
         tiers = proxy_mod._jev_tier_candidates({"cooldowns": []})
         flat = {pub: tier for tier, pubs in tiers.items() for pub in pubs}
+        # hub do antigravity fechado no teste: modelos dele (incl. o alias
+        # nu) saem do catalogo — sem lista ao vivo nao se ofertam fantasmas.
         for pub in proxy_mod.PUBLIC_MODELS:
+            if pub == "antigravity" or pub.startswith("antigravity/"):
+                self.assertNotIn(pub, flat, pub)
+                continue
             self.assertIn(pub, flat, pub)
         self.assertEqual(flat["claude/claude-haiku-4-5"], "premium")  # familia anthropic: ultimo caso, mesmo barato
         self.assertEqual(flat["claude/claude-opus-4-6"], "premium")
