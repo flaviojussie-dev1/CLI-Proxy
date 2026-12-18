@@ -3521,6 +3521,15 @@ def _jev_curated_order():
     return out
 
 
+def _jev_excluded(pub):
+    """Prefixos fora do roteamento automatico (plans.json: excluded_do_jev).
+    Uso explicito do modelo continua funcionando normalmente."""
+    for prefix in (_plans().get("excluded_do_jev") or []):
+        if str(pub or "").lower().startswith(str(prefix).lower()):
+            return True
+    return False
+
+
 def _jev_tier_candidates(quota):
     # Candidatos = TODOS os modelos que o proxy descobre ao vivo
     # (all_public_model_ids: Muse, Antigravity, OpenCode, Codex, Claude e
@@ -3564,6 +3573,8 @@ def _jev_tier_candidates(quota):
         if not pub or is_jev_pseudo(pub) or pub in seen:
             continue
         if _JEV_NON_CHAT_RE.search(pub):
+            continue
+        if _jev_excluded(pub):
             continue
         tier = _jev_classify_tier(pub, model_pricing(pub))
         before = len(seen)
