@@ -1,0 +1,226 @@
+{
+  "_schema": "cli-proxy/curated-v2",
+  "_descricao": "Dataset curado do roteador Jev, versao ampliada. Atualizado em 2026-12-18. IDs no formato provider/modelo; '-preview' sao previas. O proxy valida contra o catalogo ao vivo (fantasmas sao ignorados).",
+  "_meta": {
+    "version": "2026.12.18-r2",
+    "ttl_hours": 24
+  },
+  "tiers": {
+    "nano": [
+      "mistral/mistral-5-nano-preview",
+      "muse-spark-1.3",
+      "antigravity/flash-lite",
+      "groq/openai/gpt-oss-20b",
+      "groq/allam-2-7b",
+      "opencode/opencode/flint-v1.1-free",
+      "opencode/opencode/iceman-free"
+    ],
+    "cheap": [
+      "deepseek/deepseek-v4.1-flash-1214",
+      "mistral/mistral-5-flash-preview",
+      "qwen/qwen4-35b-a3b",
+      "minimax/minimax-m4",
+      "opencode/opencode/deepseek-v4.1-flash-free",
+      "opencode/opencode/mimo-v2.6-flash-free",
+      "opencode/opencode/hy4-flash-free",
+      "opencode/opencode/nemotron-3.5-lightning-free",
+      "opencode/opencode/muse-ember-1.1-free",
+      "groq/qwen/qwen3.8-27b",
+      "xiamo-mimo/mimo-v2.6-flash",
+      "z-ai/glm-5.3-flash",
+      "agnes-ai/agnes-3.0-flash"
+    ],
+    "balanced": [
+      "muse-ember-1.1",
+      "moonshot/kimi-k3.1-pro",
+      "tencent/hy4",
+      "mistral/mistral-large-4",
+      "antigravity/gemini-4-hydrogen-medium",
+      "antigravity/gemini-4-hydrogen-high",
+      "antigravity/gemini-4-neon-low",
+      "antigravity/gemini-4-neon-medium",
+      "antigravity/gemini-4-carbon-low",
+      "antigravity/claude-sonnet-5-5-medium",
+      "z-ai/glm-5.3",
+      "groq/openai/gpt-oss-120b",
+      "opencode",
+      "deepseek/deepseek-v4.1-flash-1214"
+    ],
+    "premium": [
+      "openai/gpt-6.3-astra",
+      "codex",
+      "anthropic/claude-fable-5.2",
+      "claude",
+      "antigravity/gemini-4-neon-high",
+      "antigravity/gemini-4-carbon-medium",
+      "antigravity/claude-opus-5-5-high",
+      "antigravity/claude-sonnet-5-5-high",
+      "antigravity/claude-opus-5-5-medium",
+      "antigravity/gemini-pro-orchestrator",
+      "muse-wonder-1.0",
+      "z-ai/glm-5.4",
+      "xiamo-mimo/mimo-v2.6-pro"
+    ]
+  },
+  "aliases": {
+    "claude": "anthropic/claude-fable-5.2",
+    "codex": "openai/gpt-6.3-astra",
+    "opencode": "opencode/opencode/deepseek-v4.1-flash-free"
+  },
+  "strengths": {
+    "mistral/mistral-5-nano-preview": [
+      "short"
+    ],
+    "muse-spark-1.3": [
+      "short"
+    ],
+    "antigravity/flash-lite": [
+      "short"
+    ],
+    "groq/openai/gpt-oss-20b": [
+      "short",
+      "general"
+    ],
+    "groq/allam-2-7b": [
+      "short"
+    ],
+    "deepseek/deepseek-v4.1-flash-1214": [
+      "coding",
+      "general",
+      "reasoning"
+    ],
+    "mistral/mistral-5-flash-preview": [
+      "general",
+      "coding"
+    ],
+    "qwen/qwen4-35b-a3b": [
+      "coding",
+      "general"
+    ],
+    "minimax/minimax-m4": [
+      "general",
+      "ux"
+    ],
+    "opencode/opencode/deepseek-v4.1-flash-free": [
+      "coding",
+      "general"
+    ],
+    "muse-ember-1.1": [
+      "planning",
+      "general"
+    ],
+    "moonshot/kimi-k3.1-pro": [
+      "reasoning",
+      "long_context",
+      "coding"
+    ],
+    "tencent/hy4": [
+      "general",
+      "reasoning"
+    ],
+    "mistral/mistral-large-4": [
+      "general",
+      "reasoning"
+    ],
+    "z-ai/glm-5.3": [
+      "coding",
+      "general"
+    ],
+    "groq/openai/gpt-oss-120b": [
+      "coding",
+      "audit"
+    ],
+    "antigravity/claude-sonnet-5-5-medium": [
+      "coding",
+      "general"
+    ],
+    "antigravity/gemini-4-neon-medium": [
+      "general",
+      "long_context",
+      "ux"
+    ],
+    "antigravity/gemini-4-carbon-medium": [
+      "general",
+      "long_context",
+      "ux"
+    ],
+    "openai/gpt-6.3-astra": [
+      "coding",
+      "audit",
+      "reasoning",
+      "planning"
+    ],
+    "anthropic/claude-fable-5.2": [
+      "planning",
+      "coding",
+      "audit",
+      "ux"
+    ],
+    "antigravity/claude-opus-5-5-high": [
+      "coding",
+      "audit",
+      "planning"
+    ],
+    "antigravity/gemini-pro-orchestrator": [
+      "planning",
+      "ux"
+    ]
+  },
+  "policies": {
+    "reserva_percent": {
+      "gemini-antigravity": 5,
+      "anthropic": 10,
+      "openai": 10,
+      "padrao": 10
+    },
+    "nano_max_chars": 1200,
+    "max_chars_por_tier": {
+      "nano": 1200,
+      "cheap": 4000,
+      "balanced": 16000,
+      "premium": 64000
+    },
+    "fallback": {
+      "enabled": true,
+      "same_tier_first": true,
+      "max_retries": 2
+    },
+    "orcamento_diario_usd": 50
+  },
+  "routing": {
+    "task_weights": {
+      "coding": {
+        "coding": 0.5,
+        "audit": 0.2,
+        "planning": 0.2,
+        "general": 0.1
+      },
+      "audit": {
+        "audit": 0.5,
+        "coding": 0.2,
+        "reasoning": 0.2,
+        "general": 0.1
+      },
+      "planning": {
+        "planning": 0.5,
+        "reasoning": 0.2,
+        "coding": 0.2,
+        "general": 0.1
+      },
+      "ux": {
+        "ux": 0.5,
+        "general": 0.3,
+        "planning": 0.2
+      },
+      "short": {
+        "short": 0.7,
+        "general": 0.3
+      },
+      "long_context": {
+        "long_context": 0.6,
+        "reasoning": 0.2,
+        "general": 0.2
+      }
+    }
+  }
+}
