@@ -186,7 +186,7 @@ class JevUnitTests(unittest.TestCase):
         self.assertEqual((backend, label), ("claude", "claude/sonnet"))
         self.assertTrue(decision["ok"]); self.assertFalse(decision["applied"])
         self.assertEqual(decision["tier"], "cheap")
-        self.assertEqual(decision["suggested_model"], "antigravity/gemini-4-hydrogen-high")
+        self.assertEqual(decision["suggested_model"], "antigravity/flash")
         stats = proxy_mod.jev_stats_snapshot()
         self.assertEqual((stats["calls"], stats["ok"], stats["shadow"], stats["applied"]), (1, 1, 1, 0))
         self.assertNotIn(SECRET, json.dumps(stats))
@@ -211,7 +211,7 @@ class JevUnitTests(unittest.TestCase):
         backend, label, _arg, decision = proxy_mod.resolve_route_with_jev(
             "auto/router", [{"role": "user", "content": "oi"}])
         self.assertTrue(decision["applied"])
-        self.assertEqual((backend, label), ("antigravity", "antigravity/gemini-4-hydrogen-high"))
+        self.assertEqual((backend, label), ("antigravity", "antigravity/flash"))
         self.assertEqual(proxy_mod.jev_stats_snapshot()["applied"], 1)
 
 
@@ -505,7 +505,8 @@ class JevUnitTests(unittest.TestCase):
         self.assertEqual(proxy_mod._jev_preference_rank("antigravity/gemini-4-hydrogen-high"), 0)
         self.assertEqual(proxy_mod._jev_preference_rank("antigravity/claude-sonnet-5-5-high"), 90)
         self.assertEqual(proxy_mod._jev_classify_tier("antigravity/claude-sonnet-5-5-high", None), "premium")
-        self.assertEqual(proxy_mod._jev_classify_tier("antigravity/gemini-4-hydrogen-high", None), "cheap")
+        # Politica: hydrogen e assinatura com limite -> balanced (nao cheap).
+        self.assertEqual(proxy_mod._jev_classify_tier("antigravity/gemini-4-hydrogen-high", None), "balanced")
         req = {"estimated_input_tokens": 100, "needs_tools": False,
                "needs_images": False, "needs_reasoning": False, "min_context": 100}
         shortlist = proxy_mod._jev_shortlist(
@@ -545,7 +546,7 @@ class JevUnitTests(unittest.TestCase):
         self.assertEqual(proxy_mod._jev_classify_tier(
             "antigravity/claude-haiku-4-5", {"input": 0.1, "output": 0.5}), "premium")
         self.assertEqual(proxy_mod._jev_classify_tier(
-            "antigravity/gemini-4-hydrogen-high", {"input": 9, "output": 9}), "cheap")
+            "antigravity/gemini-4-hydrogen-high", {"input": 9, "output": 9}), "premium")
 
     def test_agy_args_use_long_model_flag(self):
         # agy atual so aceita --model (nao -m); alias curto nao passa flag.

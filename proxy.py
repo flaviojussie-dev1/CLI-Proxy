@@ -2922,13 +2922,12 @@ def _jev_classify_tier(pub, pricing):
     if "-free" in low:
         return "cheap"
     # Politica de familia manda antes do preco: Anthropic (inclusive
-    # barato tipo haiku/sonnet) e premium/ultimo caso; Hydrogen (Gemini)
-    # e cheap mesmo sem preco/assinatura.
+    # barato tipo haiku/sonnet) e premium/ultimo caso. Hydrogen (Gemini)
+    # e assinatura COM limite: nunca cheap (tarefa boba nao gasta cota);
+    # sem preco declarado vai para balanced.
     fam = _jev_family(pub)
     if fam == "anthropic":
         return "premium"
-    if "hydrogen" in low:
-        return "cheap"
     pr = pricing if pricing is not None else model_pricing(pub)
     inp = pr.get("input") if pr else None
     outp = pr.get("output") if pr else None
@@ -2944,8 +2943,10 @@ def _jev_classify_tier(pub, pricing):
     tokens = [t for t in re.split(r"[^a-z0-9]+", core) if t]
     if any(t in tokens for t in ("opus", "ultra", "fable", "sonnet", "pro")):
         return "premium"
-    if any(t in tokens for t in ("flash", "mini", "nano", "lite", "haiku", "instant", "small", "hydrogen")):
+    if any(t in tokens for t in ("flash", "mini", "nano", "lite", "haiku", "instant", "small")):
         return "cheap"
+    if "hydrogen" in low:
+        return "balanced"  # assinatura com limite: economia garantida
     group = model_provider_group(pub)
     if group == "claude" and low in ("claude", "claude/"):
         return "premium"
