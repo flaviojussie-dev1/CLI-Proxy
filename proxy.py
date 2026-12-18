@@ -5806,11 +5806,12 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(resp.read().decode("utf-8"))
             usage = data.get("usage") or {}
             cost = usage.get("cost", data.get("cost"))
-            low = json.dumps(data).lower()
-            if cost not in (None, 0, "0", 0.0):
-                verdict, detail = "paid_confirmed", f"resposta declarou custo: {cost}"
-            elif any(k in low for k in ('"cost":', "billed", "charged")):
-                verdict, detail = "paid_confirmed", "sinal de cobranca na resposta"
+            # '"cost":' na resposta nao e cobranca se o valor e 0/None
+            # (gateways como o Kilo ecoam cost:0 mesmo nos :free).
+            if cost in (None, 0, "0", 0.0):
+                low = json.dumps(data).lower()
+                if any(k in low for k in ("billed", "charged")):
+                    verdict, detail = "paid_confirmed", "sinal de cobranca na resposta"
             else:
                 after = json.dumps(quota_snapshot(), sort_keys=True, default=str)
                 if after != before and any(k in low for k in ("quota", "credits", "remaining")):
