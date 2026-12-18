@@ -2216,6 +2216,7 @@ def upsert_provider(entry_raw):
         entries = _read_providers_entries()
         if raw_name in entries:
             merged = dict(entries[raw_name])
+            merged["name"] = raw_name
             for key in ("base_url", "key_env", "api_key", "label", "timeout"):
                 v = entry_raw.get(key)
                 if v not in (None, ""):
