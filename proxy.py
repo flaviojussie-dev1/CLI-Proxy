@@ -2678,6 +2678,7 @@ def _provider_entry(name_raw, entry):
         "models": static_models,
         "only_models": bool(entry.get("only_models")),
         "anonymous_free_only": bool(entry.get("anonymous_free_only")),
+        "sync_free_live": bool(entry.get("sync_free_live")),
     }
 
 
@@ -2993,6 +2994,24 @@ def _fetch_provider_models(name, refresh=False):
             ids = [i for i in ids if _anon_free(i)]
             if before != len(ids):
                 print(f"llm-proxy: {name}: {before - len(ids)} modelo(s) fora do free anonimo de agora",
+                      file=sys.stderr)
+        # sync_free_live: so ofertas gratuitas confirmadas AGORA (:free ou
+        # preco de entrada/saida 0 declarado pelo provedor no /models).
+        if cfg.get("sync_free_live"):
+            def _is_live_free(mid):
+                low = mid.lower()
+                if low.endswith(":free") or "-free" in low:
+                    return True
+                pr = reported.get(mid) or {}
+                try:
+                    return (pr.get("prompt") is not None and float(pr["prompt"]) == 0
+                            and (pr.get("output") is None or float(pr["output"]) == 0))
+                except (TypeError, ValueError):
+                    return False
+            before = len(ids)
+            ids = [i for i in ids if _is_live_free(i)]
+            if before != len(ids):
+                print(f"llm-proxy: {name}: {before - len(ids)} modelo(s) nao-free removido(s) no sync ao vivo",
                       file=sys.stderr)
         ids, removed_paid = _filter_paid_models(name, ids, reported, static_ids)
         if removed_paid:
