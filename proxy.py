@@ -5371,7 +5371,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error_json(401, "chave invalida ou ausente", "invalid_request_error")
             return self.send_json(200, usage_snapshot())
         if self.path == "/v1/stats":
-            return self.send_json(200, stats_snapshot())
+            snap = stats_snapshot()
+            snap["observed"] = db_observed_costs()
+            return self.send_json(200, snap)
         if self.path == "/v1/events":
             return self._stats_events()
         if self.path == "/v1/settings":
