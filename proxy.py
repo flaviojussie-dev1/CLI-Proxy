@@ -727,6 +727,70 @@ def _codex_monthly_pace_block(public_id):
     return used > frac * budget + 0.10 * budget
 
 
+def db_tokens_used(prefix, since_ts):
+    """Tokens (in+out) consumidos em modelos com o prefixo desde since_ts."""
+    if not _DB_OK:
+        return 0
+    try:
+        with _DB_LOCK:
+            row = _DB_CONN.execute(
+                "SELECT SUM(COALESCE(input_tokens,0) + COALESCE(output_tokens,0))"
+                " FROM requests WHERE ts > ? AND model_used LIKE ?",
+                (since_ts, prefix + "%")).fetchone()
+        return int(row[0] or 0)
+    except Exception:
+        return 0
+
+
+def _xiami_plan_window():
+    """(inicio, reset) da janela mensal do plano Xiaomi (UTC). A janela e
+    mensal terminando em PROXY_XIAOMI_PLAN_RESET; baseline = tokens ja
+    usados no inicio da janela atual (PROXY_XIAOMI_BASELINE_TOKENS)."""
+    import calendar as _cal
+    from datetime import datetime, timezone
+    reset_raw = os.environ.get("PROXY_XIAOMI_PLAN_RESET", "").strip()
+    try:
+        reset = datetime.fromisoformat(reset_raw.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        # sem reset configurado: janela = mes corrente
+        now = datetime.now(timezone.utc)
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        nxt = (now.replace(year=now.year + 1, month=1) if now.month == 12
+               else now.replace(month=now.month + 1)).replace(day=1, hour=0, minute=0,
+                                                              second=0, microsecond=0)
+        return start.timestamp(), nxt.timestamp()
+    now = time.time()
+    if now >= reset:
+        # ja renovou: empurra janelas de 30d ate cobrir o presente
+        start = reset
+        while start + 30 * 86400 <= now:
+            start += 30 * 86400
+        return start, start + 30 * 86400
+    return reset - 30 * 86400, reset
+
+
+def _xiaomi_monthly_pace_block(public_id):
+    """Pacing mensal por TOKENS do plano Xiaomi mimo (Lite Monthly Plan).
+    Consumo (baseline local + SQLite) > decorrido*orcamento + margem 10%
+    -> fora dos candidatos do Jev. Pedidos explicitos nao sao afetados."""
+    pub = str(public_id or "").lower()
+    if not (pub.startswith("xiamo-mimo/") or "mimo" in pub.split("/")[-1]):
+        return False
+    try:
+        budget = float(os.environ.get("PROXY_XIAOMI_MONTHLY_TOKENS", "4100000000"))
+    except ValueError:
+        budget = 4_100_000_000.0
+    try:
+        baseline = float(os.environ.get("PROXY_XIAOMI_BASELINE_TOKENS", "0"))
+    except ValueError:
+        baseline = 0.0
+    start, reset = _xiami_plan_window()
+    now = time.time()
+    frac = max(0.0, min(1.0, (now - start) / max(reset - start, 1.0)))
+    used = baseline + db_tokens_used("xiamo-mimo", start)
+    return used > frac * budget + 0.10 * budget
+
+
 def db_probe_last(model, max_age_s=7 * 86400):
     """Ultimo veredito de sonda do modelo, se recente (dedupe semanal)."""
     if not _DB_OK:
@@ -3082,6 +3146,9 @@ def _jev_quota_blocked(public_id, quota):
             return True
     # pacing mensal do Codex (orcamento propio; a janela do provedor e de 7d)
     if _codex_monthly_pace_block(public_id):
+        return True
+    # pacing mensal por TOKENS do plano Xiaomi mimo (Lite Monthly Plan)
+    if _xiaomi_monthly_pace_block(public_id):
         return True
     return False
 
