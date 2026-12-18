@@ -3146,25 +3146,65 @@ def _weekly_pace_margin():
                     _plan_cfg("gemini-antigravity", "margem_percent", 10), 0)
 
 
+# Planos/cotas PADRAO embutidos: o app distribuido funciona sem nenhum
+# arquivo externo. Na primeira execucao materializa em ~/.config/cli-proxy/
+# plans.json para o usuario editar (override tem precedencia sobre o padrao).
+DEFAULT_PLANS = {
+    "gemini-antigravity": {"janela": "semanal",
+                           "fonte": "resets_at do provedor (ao vivo)",
+                           "margem_percent": 10},
+    "codex": {"janela": "mensal", "orcamento_chamadas": 60,
+              "nota": "provedor so publica janelas 5h/7d; mes contado via SQLite"},
+    "xiaomi-mimo": {"plano": "Lite Monthly Plan", "janela": "mensal",
+                    "orcamento_tokens": 4100000000, "baseline_tokens": 0,
+                    "nota": "ajuste orcamento_tokens/baseline/reset ao seu plano"},
+    "deepseek": {"plano": "pre-pago", "janela_dias": 15, "orcamento_usd": 1.99,
+                 "nota": "a cada recarga, atualize ultima_recarga e orcamento_usd"},
+    "z-ai": {"fase_v1": {"limite_prompts_5h": 120},
+             "fase_v2_lite": {"inicio": "2027-02-01", "creditos_5h": 2000,
+                              "creditos_semanais": 10000},
+             "margem_percent": 10},
+}
+
 _PLANS_CACHE = {"sig": None, "data": {}}
 PLANS_FILE = os.path.expanduser(os.environ.get("PROXY_PLANS_FILE", "")
                                 or "~/.config/cli-proxy/plans.json")
 
 
 def _plans():
-    """Cotas/planos declarativos (~/.config/cli-proxy/plans.json), hot-reload."""
+    """Cotas/planos: padroes embutidos + override do usuario (hot-reload).
+    O override (~/.config/cli-proxy/plans.json) e materializado na primeira
+    execucao e tem precedencia chave a chave sobre DEFAULT_PLANS."""
+    user = {}
+    sig = None
     try:
         st = os.stat(PLANS_FILE)
         sig = (st.st_mtime_ns, st.st_size)
-    except OSError:
-        return _PLANS_CACHE["data"]
-    if sig != _PLANS_CACHE["sig"]:
-        try:
+        if sig != _PLANS_CACHE["sig"]:
             with open(PLANS_FILE, encoding="utf-8") as fh:
-                _PLANS_CACHE["data"] = json.load(fh)
+                user = json.load(fh) or {}
+            _PLANS_CACHE["sig"] = sig
+    except FileNotFoundError:
+        _PLANS_CACHE["sig"] = None
+        # distribuicao: primeira execucao materializa os padroes p/ edicao
+        try:
+            parent = os.path.dirname(PLANS_FILE)
+            if parent:
+                os.makedirs(parent, mode=0o700, exist_ok=True)
+            with open(PLANS_FILE, "w", encoding="utf-8") as fh:
+                json.dump(DEFAULT_PLANS, fh, indent=2, ensure_ascii=False)
+            try:
+                os.chmod(PLANS_FILE, 0o600)
+            except OSError:
+                pass
         except Exception:
             pass
-        _PLANS_CACHE["sig"] = sig
+    except Exception:
+        user = {}
+    if sig != _PLANS_CACHE.get("sig_loaded"):
+        merged = {**DEFAULT_PLANS, **user}
+        _PLANS_CACHE["data"] = merged
+        _PLANS_CACHE["sig_loaded"] = sig
     return _PLANS_CACHE["data"]
 
 
