@@ -680,6 +680,53 @@ def db_observed_costs(days=7):
         return {}
 
 
+def db_requests_count(prefix, since_ts):
+    """Numero de pedidos a modelos com o prefixo desde since_ts."""
+    if not _DB_OK:
+        return 0
+    try:
+        with _DB_LOCK:
+            row = _DB_CONN.execute(
+                "SELECT COUNT(*) FROM requests WHERE ts > ? AND model_used LIKE ?",
+                (since_ts, prefix + "%")).fetchone()
+        return int(row[0] or 0)
+    except Exception:
+        return 0
+
+
+def _month_elapsed_fraction():
+    """Fracao [0..1] do mes corrente (fuso local) decorrida."""
+    from datetime import datetime
+    now = datetime.now()
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if now.month == 12:
+        nxt = now.replace(year=now.year + 1, month=1, day=1)
+    else:
+        nxt = now.replace(month=now.month + 1, day=1)
+    total = (nxt - start).total_seconds()
+    return max(0.0, min(1.0, (now - start).total_seconds() / max(total, 1.0)))
+
+
+def _codex_monthly_budget():
+    return _env_int("PROXY_CODEX_MONTHLY_BUDGET", 60, 1)
+
+
+def _codex_monthly_pace_block(public_id):
+    """Pacing mensal do Codex: o provedor so publica janelas de 5h e 7d,
+    entao a economia de 1 mes e feita por orcamento de chamadas no SQLite.
+    Consumo > decorrido*orcamento + 10% -> fora dos candidatos do Jev."""
+    if "codex" not in str(public_id or "").lower():
+        return False
+    frac = _month_elapsed_fraction()
+    import calendar as _cal
+    from datetime import datetime
+    now = datetime.now()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    used = db_requests_count("codex", month_start)
+    budget = _codex_monthly_budget()
+    return used > frac * budget + 0.10 * budget
+
+
 def db_probe_last(model, max_age_s=7 * 86400):
     """Ultimo veredito de sonda do modelo, se recente (dedupe semanal)."""
     if not _DB_OK:
@@ -3033,6 +3080,9 @@ def _jev_quota_blocked(public_id, quota):
         w = detail.get(key)
         if isinstance(w, dict) and float(w.get("used_percent") or 0) >= 100:
             return True
+    # pacing mensal do Codex (orcamento propio; a janela do provedor e de 7d)
+    if _codex_monthly_pace_block(public_id):
+        return True
     return False
 
 
