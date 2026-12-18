@@ -2943,6 +2943,39 @@ JEV_CHEAP_FITS_NO = 0.3
 JEV_TIERS = ("cheap", "balanced", "premium")
 
 
+_WEEKLY_PACE_MARGIN = _env_int("PROXY_WEEKLY_PACE_MARGIN", 10, 0)
+
+
+def _weekly_pace_enabled():
+    v = os.environ.get("PROXY_WEEKLY_PACE", "").strip().lower()
+    return v not in ("0", "false", "off", "no")
+
+
+def _weekly_window_elapsed_fraction(bucket):
+    """Fracao [0..1] da janela semanal decorrida, via resets_at do bucket.
+    Sem reset confiavel -> None (nao faz pacing)."""
+    reset_raw = bucket.get("resets_at") or bucket.get("reset_time") or bucket.get("resetsAt")
+    if not reset_raw:
+        return None
+    try:
+        reset = time.time()
+        s = str(reset_raw).replace("Z", "+00:00")
+        from datetime import datetime, timezone
+        reset = datetime.fromisoformat(s).timestamp()
+    except Exception:
+        return None
+    window_s = float(bucket.get("window_mins") or 0) * 60.0
+    if window_s < 2 * 86400:  # so janelas longas (semanais); curtas nao sofrem pace
+        window_s = 7 * 86400
+    start = reset - window_s
+    now = time.time()
+    if now >= reset:
+        return 1.0
+    if now <= start:
+        return 0.0
+    return (now - start) / max(window_s, 1.0)
+
+
 def _jev_quota_blocked(public_id, quota):
     # Cooldown ja barra na hora; aqui so cota viva saturada (100%).
     b, l = cooldown_key_for_public(public_id)
@@ -2980,7 +3013,21 @@ def _jev_quota_blocked(public_id, quota):
             if hit:
                 relevant.extend(bk for bk in buckets if isinstance(bk, dict))
         if relevant:
-            return all(float(bk.get("used_percent") or 0) >= 100 for bk in relevant)
+            # 1) saturado (100%) sempre bloqueia;
+            if all(float(bk.get("used_percent") or 0) >= 100 for bk in relevant):
+                return True
+            # 2) PACING SEMANAL: cota de janela longa (ex.: gemini-weekly) que
+            # corre na frente do relogio e travada p/ roteamento automatico,
+            # para durar a semana inteira. Consumo > decorrido + margem -> pace.
+            if _weekly_pace_enabled():
+                for bk in relevant:
+                    pct = float(bk.get("used_percent") or 0)
+                    frac = _weekly_window_elapsed_fraction(bk)
+                    if frac is None:
+                        continue
+                    if pct > frac * 100.0 + _WEEKLY_PACE_MARGIN:
+                        return True
+            return False
         return False
     for key in ("primary", "secondary"):
         w = detail.get(key)
