@@ -96,20 +96,7 @@ def main():
                     item["observed_7d"] = obs
     except Exception:
         pass
-    # Nivel 3 (semantico, MiniLM 23MB): SO SUGERE para os sem rotulo
-    # deterministico — nunca adiciona nada ao cheap automaticamente.
-    try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import jev_semantic as js
-        unknown = [i["model"] for i in report["not_curated"] if i["class"] == "unknown"]
-        if unknown:
-            for sug in js.classify(*unknown):
-                if sug.get("suggestion") and (sug.get("confidence") or 0) < 0.95:
-                    sug["needs_review"] = True
-                report.setdefault("semantic_suggestions", []).append(sug)
-    except Exception as _e:
-        report["semantic_error"] = str(_e)
-    # Nivel 4 (sonda): para o que continua sem classe, uma chamada minima
+    # Nivel 3 (sonda): para o que continua sem classe, uma chamada minima
     # (max_tokens=1) decide por evidencia do provedor. free_confirmed libera
     # auto-cura no cheap; paid_confirmed fica no relatorio; resto needs_review.
     try:
@@ -136,6 +123,19 @@ def main():
                 item["probe"] = {"error": str(exc)[:200]}
     except Exception as _e:
         report["probe_error"] = str(_e)
+    except Exception as _e:
+        report["semantic_error"] = str(_e)
+    # Nivel 4 (semantico, MiniLM 23MB): SO SUGERE para os sem rotulo
+    # deterministico — nunca adiciona nada ao cheap automaticamente.
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import jev_semantic as js
+        unknown = [i["model"] for i in report["not_curated"] if i["class"] == "unknown"]
+        if unknown:
+            for sug in js.classify(*unknown):
+                if sug.get("suggestion") and (sug.get("confidence") or 0) < 0.95:
+                    sug["needs_review"] = True
+                report.setdefault("semantic_suggestions", []).append(sug)
     except Exception as _e:
         report["semantic_error"] = str(_e)
     report["n_not_curated"] = len(report["not_curated"])
