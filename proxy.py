@@ -3696,11 +3696,18 @@ def _jev_classify_tier(pub, pricing):
     # existe; sem preco (assinatura/local), heuristica de nome + grupo.
     low = str(pub or "").strip().lower()
     core = low.rsplit("/", 1)[-1]
-    simple = ("spark", "flash-lite", "flint", "iceman", "allam",
-              "nano", "mini-7b", "lightning", "snap")
-    if any(t in core for t in simple) or "-free" in low and any(
-            t in core for t in ("flint", "iceman", "spark")):
-        return "nano"
+    # preco confirmado pago manda sobre o nome (ex.: muse-ai/spark e pago
+    # apesar do nome "simples"); sem preco, nome simples -> nano.
+    pr_early = pricing if pricing is not None else model_pricing(pub)
+    if pr_early is not None and float(pr_early.get("input") or 0) > 0:
+        pass  # cai na logica de preco abaixo
+    else:
+        simple = ("spark", "flash-lite", "flint", "iceman", "allam",
+                  "nano", "mini-7b", "lightning", "snap")
+        is_simple = any(t in core for t in simple) or (
+            "-free" in low and any(t in core for t in ("flint", "iceman", "spark")))
+        if is_simple:
+            return "nano"
     if "-free" in low:
         return "cheap"
     # Politica de familia manda antes do preco: Anthropic (inclusive
