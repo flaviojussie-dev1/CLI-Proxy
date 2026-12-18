@@ -2706,6 +2706,7 @@ def _provider_entry(name_raw, entry):
         "only_models": bool(entry.get("only_models")),
         "anonymous_free_only": bool(entry.get("anonymous_free_only")),
         "sync_free_live": bool(entry.get("sync_free_live")),
+        "free_tier": bool(entry.get("free_tier")),
     }
 
 
@@ -3040,7 +3041,12 @@ def _fetch_provider_models(name, refresh=False):
             if before != len(ids):
                 print(f"llm-proxy: {name}: {before - len(ids)} modelo(s) nao-free removido(s) no sync ao vivo",
                       file=sys.stderr)
-        ids, removed_paid = _filter_paid_models(name, ids, reported, static_ids)
+        if cfg.get("free_tier"):
+            # plano do provedor cobre TODOS os modelos (free tier por rate
+            # limit, ex.: Groq) — o filtro de pagos nao se aplica.
+            removed_paid = []
+        else:
+            ids, removed_paid = _filter_paid_models(name, ids, reported, static_ids)
         if removed_paid:
             print(f"llm-proxy: provedor {name}: {len(removed_paid)} modelo(s) nao gratuito(s) removido(s) no fetch "
                   f"(provedor tambem oferece gratuito(s); so gratuitos confirmados ficam): {', '.join(removed_paid[:6])}", file=sys.stderr)
