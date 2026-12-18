@@ -182,7 +182,7 @@ def _env_bool(name, default=True):
 # Env: PROXY_ECONOMY_LEVEL=original|essencial|equilibrada|maxima.
 # Sem ele, deriva das variaveis legadas PROXY_COMPRESS/PROXY_COMPRESS_LOSSY/
 # PROXY_COMPACT_HISTORY (compress=0 -> original; lossy=1 -> maxima;
-# compact_history=0 -> essencial; resto -> equilibrada).
+# compact_history=0 -> essencial; sem nenhuma variavel -> maxima).
 ECONOMY_LEVELS = ("original", "essencial", "equilibrada", "maxima")
 _ECONOMY_ALIASES = {"none": "original", "off": "original", "0": "original",
                     "low": "essencial", "medium": "equilibrada", "media": "equilibrada",
@@ -201,6 +201,10 @@ def _initial_economy_level():
     lvl = _normalize_economy(os.environ.get("PROXY_ECONOMY_LEVEL", ""))
     if lvl:
         return lvl
+    # Sem PROXY_ECONOMY_LEVEL e sem nenhuma variavel legada explicita,
+    # o padrao e maxima (lossy ligado + compactacao de historico).
+    if not any(k in os.environ for k in ("PROXY_COMPRESS", "PROXY_COMPRESS_LOSSY", "PROXY_COMPACT_HISTORY")):
+        return "maxima"
     if not _env_bool("PROXY_COMPRESS", True):
         return "original"
     if _env_bool("PROXY_COMPRESS_LOSSY", False):
@@ -1114,7 +1118,11 @@ def _env_int(name, default, minimum=0):
 PRICES_TTL = _env_int("PROXY_PRICES_TTL", 3600, 60)
 JEV_TIMEOUT = _env_int("PROXY_JEV_TIMEOUT", 10, 1)
 JEV_STICKY_TTL = _env_int("PROXY_JEV_STICKY_TTL", 1800, 0)
-JEV_MODE = _normalize_jev_mode(os.environ.get("PROXY_JEV", "off")) or "off"
+_JEV_ENV_MODE = _normalize_jev_mode(os.environ.get("PROXY_JEV", ""))
+# Sem PROXY_JEV explicito, havendo chave (env ou arquivo) o roteador
+# ja sobe ativo; adicionar a primeira chave pelo painel tambem ativa
+# (ver do_POST_settings). PROXY_JEV=off continua desligando tudo.
+JEV_MODE = _JEV_ENV_MODE or ("on" if jev_api_key() else "off")
 JEV_MAX_CANDIDATES = _env_int("PROXY_JEV_MAX_CANDIDATES", 1000, 10)
 JEV_DETAIL_PER_TIER = _env_int("PROXY_JEV_DETAIL_PER_TIER", 12, 1)
 QUOTA_TTL = _env_int("PROXY_QUOTA_TTL", 300, 15)
@@ -2140,6 +2148,7 @@ def do_POST_settings(self, length):
     jev_in = data.get("jev") if isinstance(data.get("jev"), dict) else {}
     _jev_mode_present = "jev_mode" in data or "mode" in jev_in
     _jev_key_present = "jev_key" in data or "jev_api_key" in data or "key" in jev_in
+    _had_jev_key = bool(jev_api_key())
     if _jev_mode_present:
         _jm = _normalize_jev_mode(data.get("jev_mode", jev_in.get("mode")))
         if _jm is None:
@@ -2153,6 +2162,11 @@ def do_POST_settings(self, length):
             set_jev_api_key(_jk or "")
         except ValueError:
             return self.send_error_json(400, "jev_key invalida", "invalid_request_error")
+        if not _jev_mode_present:
+            if (_jk or "").strip() and not _had_jev_key:
+                JEV_MODE = "on"  # primeira chave valida -> ativa sozinho
+            elif not (_jk or "").strip():
+                JEV_MODE = "off"  # sem chave, roteador nao tem o que fazer
     return self.send_json(200, settings_snapshot())
 
 
@@ -2662,6 +2676,7 @@ def _provider_entry(name_raw, entry):
         "timeout": _norm_timeout(entry.get("timeout"), 10),
         "label": str(entry.get("label") or name).strip() or name,
         "models": static_models,
+        "only_models": bool(entry.get("only_models")),
     }
 
 
@@ -2937,6 +2952,7 @@ def _fetch_provider_models(name, refresh=False):
             payload = json.loads(resp.read().decode("utf-8") or "{}")
         ids = list(static_ids)
         reported = {}
+        only = bool(cfg.get("only_models"))
         # tolerante a formatos: {"data":[...]} ou lista pura; id pode vir
         # como "id", "model" ou "name" (ex.: Pollinations).
         items = payload.get("data") if isinstance(payload, dict) else payload
@@ -2948,7 +2964,7 @@ def _fetch_provider_models(name, refresh=False):
             mid = item.get("id") or item.get("model") or item.get("name")
             if not isinstance(mid, str) or not mid:
                 continue
-            if mid not in ids:
+            if mid not in ids and not only:
                 ids.append(mid)
             pr = _provider_item_pricing(item)
             if pr is not None:
