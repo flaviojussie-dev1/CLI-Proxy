@@ -450,10 +450,11 @@ component ProviderCard inherits Rectangle {
     in property <bool> fetching: false;
     in property <bool> updating: false;
     in property <bool> updating-any: false;
-    property <bool> key-editing: false;
-    property <string> key-draft: "";
+    property <bool> key-editing: root.key-editing-id == info.id;
     callback login(string);
     callback set-provider-key(string, string);
+    in-out property <string> key-editing-id: "";
+    in-out property <string> key-draft: "";
     callback copy-config(string);
     callback remove-provider(string);
     callback fetch-provider(string);
@@ -553,7 +554,10 @@ component ProviderCard inherits Rectangle {
             }
             Btn {
                 text: key-editing ? "Cancelar" : "Key"; kind: key-editing ? "ghost" : "elevated";
-                clicked => { key-editing = !key-editing; key-draft = ""; }
+                clicked => {
+                    if root.key-editing-id == info.id { root.key-editing-id = ""; }
+                    else { root.key-editing-id = info.id; root.key-draft = ""; }
+                }
             }
             Btn {
                 text: "Remover"; kind: "danger";
@@ -566,18 +570,19 @@ component ProviderCard inherits Rectangle {
                 label: "API key de " + info.id;
                 placeholder-text: "cole a key e clique em Salvar";
                 input-type: password;
+                text <=> root.key-draft;
             }
             HorizontalLayout {
                 spacing: 8px;
                 Btn {
                     text: "Salvar"; kind: "elevated";
                     clicked => {
-                        if key-field.text != "" { root.set-provider-key(info.id, key-field.text); }
-                        key-editing = false; key-field.text = "";
+                        if root.key-draft != "" { root.set-provider-key(info.id, root.key-draft); }
+                        root.key-editing-id = ""; root.key-draft = "";
                     }
                 }
                 Btn { text: "Cancelar"; kind: "ghost";
-                    clicked => { key-editing = false; key-field.text = ""; }
+                    clicked => { root.key-editing-id = ""; root.key-draft = ""; }
                 }
             }
         }
