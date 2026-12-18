@@ -2840,13 +2840,22 @@ def _fetch_provider_models(name, refresh=False):
             payload = json.loads(resp.read().decode("utf-8") or "{}")
         ids = list(static_ids)
         reported = {}
-        for item in payload.get("data") or []:
-            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]:
-                if item["id"] not in ids:
-                    ids.append(item["id"])
-                pr = _provider_item_pricing(item)
-                if pr is not None:
-                    reported[item["id"]] = pr
+        # tolerante a formatos: {"data":[...]} ou lista pura; id pode vir
+        # como "id", "model" ou "name" (ex.: Pollinations).
+        items = payload.get("data") if isinstance(payload, dict) else payload
+        if items is None and isinstance(payload, dict):
+            items = []
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            mid = item.get("id") or item.get("model") or item.get("name")
+            if not isinstance(mid, str) or not mid:
+                continue
+            if mid not in ids:
+                ids.append(mid)
+            pr = _provider_item_pricing(item)
+            if pr is not None:
+                reported[mid] = pr
         ids, removed_paid = _filter_paid_models(name, ids, reported, static_ids)
         if removed_paid:
             print(f"llm-proxy: provedor {name}: {len(removed_paid)} modelo(s) nao gratuito(s) removido(s) no fetch "
