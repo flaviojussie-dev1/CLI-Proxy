@@ -1,0 +1,14 @@
+# Artefatos de build e caches
+.DS_Store
+__pycache__/
+.pytest_cache/
+dist/
+proxy-tray/target/
+*.log
+assets/*.icns
+proxy-tray/assets/
+
+# Segredos (nunca versionar)
+*.key
+api-key
+providers.json

@@ -1,0 +1,1361 @@
+import { ScrollView, LineEdit } from "std-widgets.slint";
+
+
+export struct ModelInfo {
+    id: string,
+    name: string,
+    group: string,
+    is-header: bool,
+}
+
+export struct ProviderInfo {
+    detail: string,
+    kind: string,
+    has-config: bool,
+    id: string,
+    label: string,
+    models: int,
+    state: string,
+    version: string,
+    can-update: bool,
+}
+
+export struct RequestInfo {
+    backend: string,
+    error: string,
+    model: string,
+    ms: int,
+    ok: bool,
+    saved: int,
+    time: string,
+    tokens: int,
+}
+
+export global Theme {
+    in property <color> bg: #111214;
+    in property <color> surface: #1b1c1f;
+    in property <color> surface-2: #26272b;
+    in property <color> line: #2e2f33;
+    in property <color> text: #e8e8e8;
+    in property <color> text-2: #c9c9cc;
+    in property <color> text-3: #8a8a90;
+    in property <color> ok: #3ecf5e;
+    in property <color> warn: #ff9f0a;
+    in property <color> bad: #e0483e;
+    in property <color> accent: #5b8def;
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "ghost";   // primary | ghost | danger
+    callback clicked();
+    height: 30px;
+    width: label.preferred-width + 26px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: kind == "primary" ? transparent : kind == "danger" ? #5a3330 : #34353b;
+    background: kind == "primary" ? (touch.has-hover ? #6a9af5 : Theme.accent)
+             : kind == "danger"  ? (touch.has-hover ? #3a2624 : #2b2221)
+             : (touch.has-hover ? #2e2f34 : Theme.surface-2);
+    label := Text {
+        text: root.text;
+        color: kind == "primary" ? white : kind == "danger" ? #f2a89e : Theme.text;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component SideItem inherits Rectangle {
+    in property <string> title;
+    in property <string> badge;
+    in property <bool> active;
+    callback clicked();
+    height: 34px;
+    border-radius: 8px;
+    background: active ? #2c2d33 : touch.has-hover ? #222327 : transparent;
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        x: 12px; width: parent.width - 24px;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            color: root.active ? white : Theme.text-2;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.badge != "": Rectangle {
+            width: badge-text.preferred-width + 12px; height: 18px; y: (parent.height - 18px) / 2;
+            border-radius: 9px; background: #303136;
+            badge-text := Text {
+                text: root.badge; color: Theme.text-2; font-size: 10px; font-weight: 600;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component SectionTitle inherits Text {
+    color: Theme.text;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+component Caption inherits Text {
+    color: Theme.text-3;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+}
+
+component Kpi inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sub;
+    in property <color> sub-color: Theme.ok;
+    in property <string> hint;
+    in property <length> value-size: 26px;
+    height: 88px;
+    border-radius: 12px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 4px;
+        Caption { text: root.label; }
+        Text { text: root.value; color: Theme.text; font-size: root.value-size; font-weight: 700; overflow: elide; }
+        Text {
+            text: root.sub;
+            color: root.sub-color;
+            font-size: 11px;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+}
+
+// Caixa de codigo monoespacada com botao "Copiar"
+component Snippet inherits Rectangle {
+    in property <string> title;
+    in property <string> code;
+    callback copy(string);
+    border-radius: 10px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            Text { text: root.title; color: Theme.text-2; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "Copiar"; clicked => { root.copy(root.code); } }
+        }
+        Rectangle {
+            background: #111214;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #26272c;
+            VerticalLayout {
+                padding: 10px;
+                Text {
+                    text: root.code;
+                    color: #c8d3f0;
+                    font-family: "Menlo";
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// Cartao de ferramenta (estado + acoes)
+component ProviderCard inherits Rectangle {
+    in property <ProviderInfo> info;
+    in property <bool> fetching: false;
+    in property <bool> updating: false;
+    in property <bool> updating-any: false;
+    callback login(string);
+    callback copy-config(string);
+    callback remove-provider(string);
+    callback fetch-provider(string);
+    callback update-provider(string);
+    height: 74px;
+    border-radius: 12px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+        Rectangle {
+            width: 12px; height: 12px; y: (parent.height - 12px) / 2; border-radius: 6px;
+            background: info.state == "ok" ? Theme.ok : info.state == "no-login" ? Theme.warn : #4a4b50;
+        }
+        VerticalLayout {
+            spacing: 3px;
+            alignment: center;
+            Text {
+                text: info.label;
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 700;
+            }
+            Text {
+                text: info.kind == "auto" ? info.detail
+                    : info.kind == "http" ? (info.state == "missing" ? "chave ausente" : info.detail)
+                    : (info.state == "missing" ? "não instalado" : info.detail);
+                color: Theme.text-3;
+                font-size: 10px;
+                overflow: elide;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: info.kind == "auto" ? (info.state == "ok" ? "ativo" : info.state == "no-login" ? "chave ok · modo off" : "sem chave")
+                    : info.kind == "http" ? (info.state == "ok" ? "conectado" : info.state == "no-login" ? "sem resposta" : "—")
+                    : (info.state == "ok" ? "logado" : info.state == "no-login" ? "login necessário" : "—");
+                color: info.state == "ok" ? Theme.ok : info.state == "no-login" ? Theme.warn : Theme.text-3;
+                font-size: 11px;
+                font-weight: 600;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: info.models > 0 ? info.models + " modelos" : "";
+                color: Theme.text-3;
+                font-size: 10px;
+                horizontal-alignment: right;
+            }
+            if info.version != "": Text {
+                text: info.version;
+                color: Theme.text-3;
+                font-size: 10px;
+                horizontal-alignment: right;
+            }
+        }
+        if info.kind == "http": Btn {
+            text: root.fetching ? "Buscando…" : "Fetch";
+            y: (parent.height - 30px) / 2;
+            clicked => { if !root.fetching { root.fetch-provider(info.id); } }
+        }
+        if info.kind == "http": Btn {
+            text: "Remover";
+            y: (parent.height - 30px) / 2;
+            clicked => { root.remove-provider(info.id); }
+        }
+        if info.kind == "cli" && info.can-update && info.state != "missing": Btn {
+            text: root.updating ? "Atualizando…" : "Atualizar";
+            y: (parent.height - 30px) / 2;
+            clicked => { if !root.updating-any { root.update-provider(info.id); } }
+        }
+        if info.kind == "cli" && info.state != "missing": Btn {
+            text: "Fazer login";
+            y: (parent.height - 30px) / 2;
+            clicked => { root.login(info.id); }
+        }
+        if info.has-config: Btn {
+            text: "Configuração";
+            y: (parent.height - 30px) / 2;
+            clicked => { root.copy-config(info.id); }
+        }
+    }
+}
+
+// --- Janela -----------------------------------------------------------------
+
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    callback clicked();
+    height: 36px;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: primary ? transparent : #3a3b40;
+    background: primary ? (touch.has-hover ? #6a9af5 : Theme.accent)
+             : (touch.has-hover ? #3a3b40 : #313236);
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Text {
+        text: root.text;
+        color: white;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "CLI Proxy";
+    preferred-width: 360px;
+    preferred-height: 432px;
+    background: transparent;
+    no-frame: true;
+    always-on-top: true;
+
+    in property <bool> running: false;
+    in-out property <bool> auto-start: false;
+    in property <string> requests-text: "0";
+    in property <string> success-text: "sem uso hoje";
+    in property <string> tokens-text: "0";
+    in property <string> peak-text: "pico —/h";
+    in property <string> last-model: "—";
+    in property <string> version: "v0.1.0";
+    in property <string> notice: "";
+    in property <[float]> hourly: [0.0];
+    in property <[float]> hourly-fail: [0.0];
+    in property <bool> live: false;
+
+    callback open-panel();
+    callback copy(string);
+    callback set-auto-start(bool);
+    callback quit();
+
+    Rectangle {
+        background: #26272b;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: #3a3b40;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    width: 30px; height: 30px; border-radius: 8px; background: #313236;
+                    Text {
+                        text: "●"; color: root.running ? Theme.ok : #e8e8e8;
+                        font-size: 11px; horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Text { text: "CLI Proxy"; color: white; font-size: 15px; font-weight: 700; }
+                    Text { text: "127.0.0.1:8787"; color: #9a9aa0; font-size: 11px; }
+                }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    Rectangle {
+                        width: 8px; height: 8px; y: (parent.height - 8px) / 2;
+                        border-radius: 4px;
+                        background: root.running ? Theme.ok : Theme.bad;
+                    }
+                    Text {
+                        text: root.running ? "em execução" : "parado";
+                        color: #c9c9cc; font-size: 11px; vertical-alignment: center;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    horizontal-stretch: 1; height: 72px; border-radius: 12px; background: #313236;
+                    VerticalLayout {
+                        padding: 12px; spacing: 2px;
+                        Text { text: root.requests-text; color: white; font-size: 24px; font-weight: 700; }
+                        Text { text: "SOLICITAÇÕES HOJE"; color: #9a9aa0; font-size: 9px; letter-spacing: 0.6px; }
+                        Text { text: root.success-text; color: Theme.ok; font-size: 10px; font-weight: 600; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1; height: 72px; border-radius: 12px; background: #313236;
+                    VerticalLayout {
+                        padding: 12px; spacing: 2px;
+                        Text { text: root.tokens-text; color: white; font-size: 24px; font-weight: 700; }
+                        Text { text: "TOKENS HOJE"; color: #9a9aa0; font-size: 9px; letter-spacing: 0.6px; }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                Rectangle {
+                    height: 58px;
+                    VerticalLayout {
+                        alignment: end;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            for bar[i] in root.hourly: Rectangle {
+                                width: 6px; height: 54px;
+                                property <float> failv: i < root.hourly-fail.length ? root.hourly-fail[i] : 0.0;
+                                property <length> total-h: bar > 0.0 ? max(2px, bar * 54px) : 2px;
+                                property <length> fail-h: bar > 0.0 && failv > 0.0 ? min(total-h, max(1px, failv * 54px)) : 0px;
+                                property <length> ok-h: max(0px, total-h - fail-h);
+                                Rectangle {
+                                    width: 6px; height: parent.ok-h; y: parent.height - parent.ok-h; border-radius: 3px;
+                                    background: bar > 0.0 ? Theme.ok : #3a3b40;
+                                }
+                                if fail-h > 0px: Rectangle {
+                                    width: 6px; height: parent.fail-h; y: parent.height - parent.ok-h - parent.fail-h; border-radius: 3px;
+                                    background: Theme.bad;
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: #3a3b40; }
+                HorizontalLayout {
+                    Text { text: "24 h atrás"; color: #8a8a90; font-size: 9px; }
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Text { text: root.peak-text; color: #8a8a90; font-size: 9px; }
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Text { text: root.live ? "● ao vivo" : "agora"; color: root.live ? Theme.ok : #8a8a90; font-size: 9px; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: "Último modelo"; color: #9a9aa0; font-size: 11px;
+                    width: 64px; wrap: word-wrap; vertical-alignment: center;
+                }
+                Text {
+                    text: root.last-model; color: #e8e8e8; font-size: 12px; font-weight: 600;
+                    horizontal-alignment: right; vertical-alignment: center;
+                    overflow: elide; horizontal-stretch: 1;
+                }
+            }
+
+            Rectangle { height: 1px; background: #34353b; }
+
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Pill { text: root.running ? "Abrir o painel" : "Iniciar e abrir"; primary: true; clicked => { root.open-panel(); } }
+                    Pill { text: "Copiar chave"; clicked => { root.copy("key"); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Pill { text: "Copiar URL OpenAI"; clicked => { root.copy("openai"); } }
+                    Pill { text: "Copiar URL Anthropic"; clicked => { root.copy("claude-url"); } }
+                }
+            }
+
+            if root.notice != "": Text {
+                text: root.notice; color: #8a8a90; font-size: 10px; overflow: elide;
+            }
+            Rectangle { vertical-stretch: 1; background: transparent; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 34px; height: 20px; border-radius: 10px;
+                    background: root.auto-start ? Theme.ok : #4a4b50;
+                    Rectangle {
+                        x: root.auto-start ? 17px : 3px; y: 3px; width: 14px; height: 14px; border-radius: 7px;
+                        background: white;
+                    }
+                    TouchArea { clicked => { root.auto-start = !root.auto-start; root.set-auto-start(root.auto-start); } }
+                }
+                Text { text: "Iniciar ao fazer login"; color: #c9c9cc; font-size: 11px; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                Text { text: root.version; color: #8a8a90; font-size: 11px; vertical-alignment: center; }
+                Rectangle {
+                    width: quit-label.preferred-width + 4px; height: 20px;
+                    quit-label := Text { text: "Sair"; color: #c9c9cc; font-size: 11px; vertical-alignment: center; }
+                    TouchArea { clicked => { root.quit(); } }
+                }
+            }
+        }
+    }
+}
+
+export component PanelWindow inherits Window {
+    title: "CLI Proxy";
+    preferred-width: 1040px;
+    preferred-height: 700px;
+    background: Theme.bg;
+
+    in property <bool> running: false;
+    in property <bool> auto-start: false;
+    in property <string> requests-text: "0";
+    in property <string> success-text: "— de sucesso";
+    in property <string> tokens-text: "0";
+    in property <string> peak-text: "pico —/h";
+    in property <string> last-model: "—";
+    in property <string> failures-text: "0";
+    in property <string> saved-text: "compressão de prompt ativa";
+    in-out property <int> economy-level: 2; // 0 original | 1 essencial | 2 equilibrada | 3 maxima
+    in property <bool> anthropic-on: true;
+    in property <bool> write-on: true;
+    in-out property <string> jev-mode: "off";
+    in property <bool> jev-key-configured: false;
+    in property <string> jev-key-source-text: "Chave: nenhuma";
+    in property <string> jev-stats-text: "Nenhuma chamada ao Jev ainda.";
+    in property <string> workspace-text: "";
+    in property <[float]> hourly: [0.0];
+    in property <[float]> hourly-fail: [0.0];
+    in property <[int]> hourly-counts: [0];
+    in property <[int]> hourly-fail-counts: [0];
+    in property <[string]> hourly-labels: [""];
+    in property <[float]> minutely: [0.0];
+    in property <[float]> minutely-fail: [0.0];
+    in property <[int]> minutely-counts: [0];
+    in property <[int]> minutely-fail-counts: [0];
+    in property <[int]> hourly-tokens: [0];
+    in property <[int]> minutely-tokens: [0];
+    in property <[string]> minutely-labels: [""];
+    in property <bool> live: false;
+    in property <int> peak-count: 0;
+    in property <int> peak-min-idx: -1;
+    in property <int> peak-min-count: 0;
+    in property <string> latency-text: "";
+    in-out property <int> chart-range: 0; // 0 = 24 h | 1 = 60 min
+    in property <int> peak-idx: -1;
+    in property <[ModelInfo]> models: [];
+    in property <[ModelInfo]> models-shown: [];
+    in property <int> models-count: 0;
+    in property <[RequestInfo]> requests: [];
+    in property <[ProviderInfo]> providers: [];
+    in property <string> notice: "";
+    in property <string> key-hint: "";
+    in-out property <bool> fetching-models: false;
+    in-out property <string> updating-provider: "";
+    in property <string> version: "v0.1.0";
+
+    in-out property <int> page: 0;         // 0 visao | 1 solicitacoes | 2 modelos | 3 ferramentas | 4 como usar | 5 ajustes
+    property <string> req-filter: "all";   // all | errors
+    in-out property <string> model-filter: "";
+
+    callback close-panel();
+    callback copy(string);
+    callback copy-model(string);
+    callback copy-config(string);
+    callback toggle-proxy();
+    callback restart-proxy();
+    callback login(string);
+    callback set-auto-start(bool);
+    callback open-log();
+    callback set-economy(int);
+    callback add-provider(string, string, string, string, string, string);
+    callback remove-provider(string);
+    callback fetch-provider(string);
+    callback fetch-models();
+    callback update-provider(string);
+    callback set-anthropic(bool);
+    callback set-write(bool);
+    callback set-jev-mode(string);
+    callback set-jev-key(string, bool);
+    callback filter-models(string);
+
+    HorizontalLayout {
+        // ---------------- Sidebar ----------------
+        Rectangle {
+            width: 208px;
+            background: #111214;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    padding-bottom: 14px;
+                    Rectangle {
+                        width: 34px; height: 34px; border-radius: 9px; background: Theme.surface-2;
+                        Text {
+                            text: "●"; color: root.running ? Theme.ok : Theme.bad;
+                            font-size: 14px; horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "CLI Proxy"; color: white; font-size: 15px; font-weight: 700; }
+                        Text { text: "127.0.0.1:8787"; color: Theme.text-3; font-size: 11px; }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.line; }
+                SideItem { title: "Visão geral";    active: root.page == 0; clicked => { root.page = 0; } }
+                SideItem { title: "Solicitações";   badge: root.failures-text; active: root.page == 1; clicked => { root.page = 1; } }
+                SideItem { title: "Modelos";        badge: root.models.length; active: root.page == 2; clicked => { root.page = 2; } }
+                SideItem { title: "Ferramentas";    active: root.page == 3; clicked => { root.page = 3; } }
+                SideItem { title: "Como usar";      active: root.page == 4; clicked => { root.page = 4; } }
+                SideItem { title: "Ajustes";        active: root.page == 5; clicked => { root.page = 5; } }
+                Rectangle { vertical-stretch: 1; }
+                Btn { text: "Abrir log do proxy"; clicked => { root.open-log(); } }
+                Text {
+                    text: root.version + " · CLI Proxy";
+                    color: Theme.text-3;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        // ---------------- Conteudo ----------------
+        VerticalLayout {
+            padding: 18px;
+            spacing: 14px;
+
+            // Barra superior
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: ["Visão geral", "Solicitações", "Modelos", "Ferramentas", "Como usar", "Ajustes"][root.page];
+                    color: white;
+                    font-size: 20px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 14px; height: 14px; y: (parent.height - 14px) / 2;
+                    border-radius: 7px;
+                    background: root.running ? Theme.ok : Theme.bad;
+                }
+                Text {
+                    text: root.running ? "em execução" : "parado";
+                    color: Theme.text-2;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Btn {
+                    text: root.running ? "Parar" : "Iniciar";
+                    kind: root.running ? "danger" : "primary";
+                    clicked => { root.toggle-proxy(); }
+                }
+                if root.running: Btn { text: "Reiniciar"; clicked => { root.restart-proxy(); } }
+                Btn { text: "Copiar chave"; clicked => { root.copy("key"); } }
+                Btn { text: "Copiar OpenAI"; clicked => { root.copy("openai"); } }
+                Btn { text: "Copiar Anthropic"; clicked => { root.copy("claude-url"); } }
+            }
+
+            // Aviso de acao
+            if root.notice != "": Rectangle {
+                height: 32px;
+                border-radius: 8px;
+                background: #22281f;
+                border-width: 1px;
+                border-color: #3a4a2e;
+                Text {
+                    x: 12px; width: parent.width - 24px;
+                    text: root.notice;
+                    color: #c9e0b8;
+                    font-size: 12px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+
+            // ===== 0. Visao geral =====
+            if root.page == 0: VerticalLayout {
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Kpi { label: "SOLICITAÇÕES HOJE"; value: root.requests-text; sub: root.success-text; horizontal-stretch: 1; }
+                    Kpi { label: "FALHAS HOJE"; value: root.failures-text; sub: root.failures-text == "0" ? "nenhuma" : "ver em Solicitações"; sub-color: root.failures-text == "0" ? Theme.ok : Theme.bad; horizontal-stretch: 1; }
+                    Kpi { label: "TOKENS HOJE"; value: root.tokens-text; sub: root.saved-text; sub-color: Theme.ok; horizontal-stretch: 1; }
+                    Kpi { label: "ÚLTIMO MODELO"; value: root.last-model; sub: "modelo da última solicitação"; sub-color: Theme.text-3; value-size: 15px; horizontal-stretch: 1; }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 12px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: root.chart-range == 0 ? "Solicitações nas últimas 24 h" : "Solicitações nos últimos 60 min"; color: Theme.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text { text: root.chart-range == 0 ? root.peak-text : "pico " + root.peak-min-count + "/min"; color: Theme.text-2; font-size: 11px; vertical-alignment: center; }
+                            Rectangle { width: 7px; height: 7px; y: (parent.height - 7px) / 2; border-radius: 4px; background: root.live ? Theme.ok : Theme.bad; }
+                            Text { text: root.live ? "ao vivo" : "reconectando…"; color: root.live ? Theme.ok : Theme.bad; font-size: 10px; vertical-alignment: center; }
+                            Btn { text: "24 h"; kind: root.chart-range == 0 ? "primary" : "ghost"; clicked => { root.chart-range = 0; } }
+                            Btn { text: "60 min"; kind: root.chart-range == 1 ? "primary" : "ghost"; clicked => { root.chart-range = 1; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Rectangle { width: 8px; height: 8px; y: (parent.height - 8px) / 2; border-radius: 4px; background: Theme.ok; }
+                            Text { text: "sucesso"; color: Theme.text-3; font-size: 10px; vertical-alignment: center; }
+                            Rectangle { width: 8px; height: 8px; y: (parent.height - 8px) / 2; border-radius: 4px; background: Theme.bad; }
+                            Text { text: "falha"; color: Theme.text-3; font-size: 10px; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text { text: root.latency-text; color: Theme.text-3; font-size: 10px; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                width: 34px;
+                                Text { text: "" + (root.chart-range == 0 ? root.peak-count : root.peak-min-count); color: Theme.text-3; font-size: 9px; horizontal-alignment: right; }
+                                Rectangle { vertical-stretch: 1; }
+                                Text { text: "" + ((root.chart-range == 0 ? root.peak-count : root.peak-min-count) / 2); color: Theme.text-3; font-size: 9px; horizontal-alignment: right; }
+                                Rectangle { vertical-stretch: 1; }
+                                Text { text: "0"; color: Theme.text-3; font-size: 9px; horizontal-alignment: right; }
+                            }
+                            VerticalLayout {
+                                vertical-stretch: 1;
+                                spacing: 4px;
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    Rectangle { x: 0; y: parent.height * 0.25; width: parent.width; height: 1px; background: #2b2c31; }
+                                    Rectangle { x: 0; y: parent.height * 0.5; width: parent.width; height: 1px; background: #2b2c31; }
+                                    Rectangle { x: 0; y: parent.height * 0.75; width: parent.width; height: 1px; background: #2b2c31; }
+                                    HorizontalLayout {
+                                        spacing: 3px;
+                                        alignment: end;
+                                        for bar[i] in (root.chart-range == 0 ? root.hourly : root.minutely): Rectangle {
+                                            horizontal-stretch: 1;
+                                            property <float> failv: root.chart-range == 0 ? (i < root.hourly-fail.length ? root.hourly-fail[i] : 0.0) : (i < root.minutely-fail.length ? root.minutely-fail[i] : 0.0);
+                                            property <int> countv: root.chart-range == 0 ? (i < root.hourly-counts.length ? root.hourly-counts[i] : 0) : (i < root.minutely-counts.length ? root.minutely-counts[i] : 0);
+                                            property <int> failcountv: root.chart-range == 0 ? (i < root.hourly-fail-counts.length ? root.hourly-fail-counts[i] : 0) : (i < root.minutely-fail-counts.length ? root.minutely-fail-counts[i] : 0);
+                                            property <length> plot-h: max(10px, self.height - 30px);
+                                            property <length> total-h: bar > 0.0 ? max(2px, bar * plot-h) : 2px;
+                                            property <length> fail-h: bar > 0.0 && failv > 0.0 ? min(total-h, max(1px, failv * plot-h)) : 0px;
+                                            property <length> ok-h: max(0px, total-h - fail-h);
+                                            bar-touch := TouchArea { }
+                                            Rectangle {
+                                                x: 0; width: parent.width; height: parent.ok-h; y: parent.height - parent.ok-h;
+                                                border-radius: 3px;
+                                                background: bar > 0.0 ? (bar-touch.has-hover ? #6fd87a : #4fbf5a) : #2e2f33;
+                                            }
+                                            if fail-h > 0px: Rectangle {
+                                                x: 0; width: parent.width; height: parent.fail-h; y: parent.height - parent.ok-h - parent.fail-h;
+                                                border-radius: 3px;
+                                                background: Theme.bad;
+                                            }
+                                            if ((root.chart-range == 0 && i == root.peak-idx) || (root.chart-range == 1 && i == root.peak-min-idx)) && !bar-touch.has-hover: Text {
+                                                x: 0; width: parent.width; y: max(0px, parent.height - parent.total-h - 16px);
+                                                text: root.chart-range == 0 ? root.peak-text : "pico " + root.peak-min-count + "/min";
+                                                color: Theme.text-2; font-size: 9px;
+                                                horizontal-alignment: center;
+                                            }
+                                            // Tooltip fora do layout da barra: largura fixa,
+                                            // senao o texto ficava cortado na largura da barra.
+                                            if bar-touch.has-hover: Rectangle {
+                                                width: 190px; height: 18px;
+                                                x: (parent.width - 190px) / 2;
+                                                y: max(0px, parent.height - parent.total-h - 22px);
+                                                border-radius: 6px;
+                                                background: #303136;
+                                                Text {
+                                                    width: parent.width;
+                                                    text: root.chart-range == 0
+                                                        ? ("" + countv + " req · " + (i < root.hourly-labels.length ? root.hourly-labels[i] : "") + " · " + failcountv + " falhas · " + (i < root.hourly-tokens.length ? root.hourly-tokens[i] : 0) + " tok")
+                                                        : ("" + countv + " req · " + (i < root.minutely-labels.length ? root.minutely-labels[i] : "") + " · " + failcountv + " falhas · " + (i < root.minutely-tokens.length ? root.minutely-tokens[i] : 0) + " tok");
+                                                    color: white; font-size: 9px;
+                                                    horizontal-alignment: center; vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.chart-range == 0: HorizontalLayout {
+                                    alignment: space-between;
+                                    for h in ["-24 h", "-18 h", "-12 h", "-6 h", "agora"]: Text {
+                                        text: h; color: Theme.text-3; font-size: 9px;
+                                    }
+                                }
+                                if root.chart-range == 1: HorizontalLayout {
+                                    alignment: space-between;
+                                    for h in ["-60 min", "-45 min", "-30 min", "-15 min", "agora"]: Text {
+                                        text: h; color: Theme.text-3; font-size: 9px;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===== 1. Solicitacoes =====
+            if root.page == 1: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Btn { text: "Todas"; kind: root.req-filter == "all" ? "primary" : "ghost"; clicked => { root.req-filter = "all"; } }
+                    Btn { text: "Somente falhas"; kind: root.req-filter == "errors" ? "primary" : "ghost"; clicked => { root.req-filter = "errors"; } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: root.requests.length + " registradas (máx. 50, em memória) · clique copia o modelo";
+                        color: Theme.text-3; font-size: 11px; vertical-alignment: center;
+                    }
+                }
+                // Cabecalho da tabela
+                Rectangle {
+                    height: 28px;
+                    border-radius: 8px;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 12px; padding-right: 12px; spacing: 10px;
+                        Caption { text: "HORA"; width: 48px; vertical-alignment: center; }
+                        Caption { text: ""; width: 16px; }
+                        Caption { text: "MODELO"; width: 230px; vertical-alignment: center; }
+                        Caption { text: "FERRAMENTA"; width: 80px; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Caption { text: "TOKENS · −ECONOMIZADOS"; width: 120px; horizontal-alignment: right; vertical-alignment: center; }
+                        Caption { text: "LATÊNCIA"; width: 70px; horizontal-alignment: right; vertical-alignment: center; }
+                        Caption { text: "ERRO"; width: 260px; vertical-alignment: center; }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 4px;
+                        alignment: start;
+                        if root.requests.length == 0: Text {
+                            text: "Nenhuma solicitação registrada ainda. Aponte uma CLI para http://127.0.0.1:8787/v1 e volte aqui.";
+                            color: Theme.text-3; font-size: 12px; wrap: word-wrap;
+                        }
+                        for r in root.requests: Rectangle {
+                            visible: root.req-filter == "all" || !r.ok;
+                            height: 34px;
+                            border-radius: 8px;
+                            background: row.has-hover ? #26272c : Theme.surface;
+                            border-width: 1px;
+                            border-color: r.ok ? Theme.line : #4a2a28;
+                            row := TouchArea { clicked => { root.copy-model(r.model); } }
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 10px;
+                                Text { text: r.time; color: Theme.text-2; font-size: 11px; width: 48px; vertical-alignment: center; }
+                                Text {
+                                    text: r.ok ? "✓" : "✗"; width: 16px;
+                                    color: r.ok ? Theme.ok : Theme.bad;
+                                    font-size: 13px; font-weight: 700; vertical-alignment: center;
+                                }
+                                Text { text: r.model; color: Theme.text; font-size: 12px; font-weight: 600; width: 230px; overflow: elide; vertical-alignment: center; }
+                                Rectangle {
+                                    width: 80px; height: 18px; y: (parent.height - 18px) / 2; border-radius: 5px; background: #303136;
+                                    Text { text: r.backend; color: Theme.text-2; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text {
+                                    text: r.ok ? ("" + r.tokens + (r.saved > 0 ? " −" + r.saved : "")) : "—";
+                                    color: r.saved > 0 ? Theme.ok : Theme.text-2;
+                                    font-size: 11px; width: 120px; horizontal-alignment: right; vertical-alignment: center;
+                                }
+                                Text { text: r.ok ? "" + r.ms + " ms" : "—"; color: Theme.text-2; font-size: 11px; width: 70px; horizontal-alignment: right; vertical-alignment: center; }
+                                Text { text: r.ok ? "" : r.error; color: #e07a70; font-size: 11px; width: 260px; overflow: elide; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===== 2. Modelos =====
+            if root.page == 2: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    LineEdit {
+                        placeholder-text: "Filtrar por nome ou ferramenta…";
+                        width: 320px;
+                        text: root.model-filter;
+                        edited => { root.model-filter = self.text; root.filter-models(self.text); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Btn {
+                        text: root.fetching-models ? "Buscando…" : "Fetch";
+                        kind: "primary";
+                        clicked => { if !root.fetching-models { root.fetching-models = true; root.fetch-models(); } }
+                    }
+                    Text {
+                        text: root.models-count + " modelos · clique copia o id completo";
+                        color: Theme.text-3; font-size: 11px; vertical-alignment: center;
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 4px;
+                        alignment: start;
+                        if root.models-shown.length == 0: Text {
+                            text: "Nenhum modelo corresponde ao filtro.";
+                            color: Theme.text-3; font-size: 12px;
+                        }
+                        for m in root.models-shown: Rectangle {
+                            height: m.is-header ? 24px : 32px;
+                            border-radius: 8px;
+                            background: m.is-header ? transparent : (touch.has-hover ? #26272c : Theme.surface);
+                            border-width: m.is-header ? 0px : 1px;
+                            border-color: Theme.line;
+                            touch := TouchArea { clicked => { if !m.is-header { root.copy-model(m.id); } } }
+                            if m.is-header: Text {
+                                x: 2px; width: parent.width - 4px;
+                                text: m.group;
+                                color: Theme.text-3; font-size: 10px; font-weight: 700; letter-spacing: 0.6px;
+                                vertical-alignment: center;
+                            }
+                            if !m.is-header: HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 6px;
+                                Text { text: m.name; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: "copiar"; color: Theme.text-3; font-size: 10px; vertical-alignment: center; visible: touch.has-hover; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===== 3. Ferramentas =====
+            if root.page == 3: ScrollView {
+                VerticalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    Text {
+                        text: "Estado de instalação e login de cada CLI que o proxy pode usar. O login abre no Terminal; a configuração copia um snippet pronto para a ferramenta. provedores HTTP aparecem como conectados quando respondem.";
+                        color: Theme.text-3; font-size: 11px; wrap: word-wrap;
+                    }
+                    VerticalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for p in root.providers: ProviderCard {
+                            info: p;
+                            fetching: root.fetching-models;
+                            updating: root.updating-provider == p.id;
+                            updating-any: root.updating-provider != "";
+                            login => { root.login(p.id); }
+                            copy-config => { root.copy-config(p.id); }
+                            remove-provider => { root.remove-provider(p.id); }
+                            fetch-provider => { root.fetching-models = true; root.fetch-provider(p.id); }
+                            update-provider => { root.updating-provider = p.id; root.update-provider(p.id); }
+                        }
+                    }
+                    SectionTitle { text: "Provedor OpenAI-compatible"; }
+                    Rectangle {
+                        border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                        VerticalLayout {
+                            padding: 14px; spacing: 10px;
+                            Text {
+                                text: "Cadastre qualquer endpoint compatível com OpenAI (OpenAI, Groq, vLLM, llama.cpp…). Os modelos são buscados em <base_url>/models e aparecem como <nome>/<modelo>. O cadastro fica em ~/.config/cli-proxy/providers.json (0600); a chave nunca é logada.";
+                                color: Theme.text-3; font-size: 11px; wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    spacing: 4px; horizontal-stretch: 1;
+                                    Caption { text: "NOME (PREFIXO)"; }
+                                    pf-name := LineEdit {
+                                        placeholder-text: "ex.: groq";
+                                        text: "";
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 4px; horizontal-stretch: 1;
+                                    Caption { text: "RÓTULO (OPCIONAL)"; }
+                                    pf-label := LineEdit {
+                                        placeholder-text: "ex.: Groq";
+                                        text: "";
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "BASE URL"; }
+                                pf-base := LineEdit {
+                                    placeholder-text: "https://api.exemplo.com/v1";
+                                    text: "";
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    spacing: 4px; horizontal-stretch: 1;
+                                    Caption { text: "VARIÁVEL DA CHAVE (OPCIONAL)"; }
+                                    pf-keyenv := LineEdit {
+                                        placeholder-text: "ex.: GROQ_API_KEY";
+                                        text: "";
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 4px; horizontal-stretch: 1;
+                                    Caption { text: "CHAVE DIRETA (OPCIONAL)"; }
+                                    pf-apikey := LineEdit {
+                                        placeholder-text: "opcional — ou use a variável acima";
+                                        text: "";
+                                        input-type: password;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "MODELOS FIXOS (OPCIONAL, SEPARADOS POR VÍRGULA)"; }
+                                pf-models := LineEdit {
+                                    placeholder-text: "somados ao catálogo ao vivo do provedor";
+                                    text: "";
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Btn {
+                                    text: "Adicionar provedor";
+                                    kind: "primary";
+                                    clicked => {
+                                        root.add-provider(pf-name.text, pf-label.text, pf-base.text, pf-keyenv.text, pf-apikey.text, pf-models.text);
+                                        pf-name.text = "";
+                                        pf-label.text = "";
+                                        pf-base.text = "";
+                                        pf-keyenv.text = "";
+                                        pf-apikey.text = "";
+                                        pf-models.text = "";
+                                    }
+                                }
+                                Btn {
+                                    text: root.fetching-models ? "Buscando…" : "Fetch";
+                                    clicked => {
+                                        if !root.fetching-models {
+                                            root.fetching-models = true;
+                                            root.add-provider(pf-name.text, pf-label.text, pf-base.text, pf-keyenv.text, pf-apikey.text, pf-models.text);
+                                            root.fetch-provider(pf-name.text);
+                                            pf-name.text = "";
+                                            pf-label.text = "";
+                                            pf-base.text = "";
+                                            pf-keyenv.text = "";
+                                            pf-apikey.text = "";
+                                            pf-models.text = "";
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: "Fetch salva e já busca os modelos; depois use <nome>/<modelo>.";
+                                    color: Theme.text-3; font-size: 11px; vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===== 4. Como usar =====
+            if root.page == 4: ScrollView {
+                VerticalLayout {
+                    spacing: 12px;
+                    alignment: start;
+                    Snippet {
+                        title: "Base URL (API OpenAI compatível)";
+                        code: "http://127.0.0.1:8787/v1";
+                        copy => { root.copy("openai"); }
+                    }
+                    Snippet {
+                        title: "Teste com curl";
+                        code: "curl http://127.0.0.1:8787/v1/chat/completions -H \"Content-Type: application/json\" -d '{\"model\":\"muse-ember-1.1\",\"messages\":[{\"role\":\"user\",\"content\":\"olá\"}]}'";
+                        copy => { root.copy("curl"); }
+                    }
+                    Snippet {
+                        title: "Codex — ~/.codex/config.toml";
+                        code: "model = \"muse-ember-1.1\"\nmodel_provider = \"cliproxy\"\n\n[model_providers.cliproxy]\nname = \"CLI Proxy\"\nbase_url = \"http://127.0.0.1:8787/v1\"\nwire_api = \"chat\"";
+                        copy => { root.copy("codex-config"); }
+                    }
+                    Snippet {
+                        title: "OpenCode — ~/.config/opencode/opencode.json";
+                        code: "{\n  \"provider\": {\n    \"cliproxy\": {\n      \"npm\": \"@ai-sdk/openai-compatible\",\n      \"name\": \"CLI Proxy\",\n      \"options\": { \"baseURL\": \"http://127.0.0.1:8787/v1\" },\n      \"models\": { \"muse-ember-1.1\": { \"name\": \"Muse Ember\" } }\n    }\n  }\n}";
+                        copy => { root.copy("opencode-config"); }
+                    }
+                    Snippet {
+                        title: "Genérico — variáveis de ambiente (OpenAI SDK / libs compatíveis)";
+                        code: "export OPENAI_BASE_URL=http://127.0.0.1:8787/v1\nexport OPENAI_API_KEY=" + root.key-hint;
+                        copy => { root.copy("env"); }
+                    }
+                    Text {
+                        text: "O campo model escolhe a ferramenta: muse-ember-1.1 (Muse), antigravity/<modelo>, opencode/<provedor>/<modelo>, codex/<modelo> ou claude/<modelo>. A lista completa está na aba Modelos.";
+                        color: Theme.text-2; font-size: 12px; wrap: word-wrap;
+                    }
+                }
+            }
+
+            // ===== 5. Ajustes =====
+            if root.page == 5: VerticalLayout {
+                spacing: 12px;
+                SectionTitle { text: "Proxy"; }
+                Rectangle {
+                    height: 96px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    HorizontalLayout {
+                        padding: 14px; spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            Text { text: "Endereços da API"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                            Text { text: "OpenAI:    http://127.0.0.1:8787/v1"; color: Theme.text-2; font-size: 12px; }
+                            Text { text: "Anthropic: http://127.0.0.1:8787  ·  POST /v1/messages"; color: Theme.text-2; font-size: 12px; }
+                            Text { text: "Somente em 127.0.0.1 — não fica exposto na rede."; color: Theme.text-3; font-size: 10px; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            Btn { text: "Copiar OpenAI"; clicked => { root.copy("openai"); } }
+                            Btn { text: "Copiar Anthropic"; clicked => { root.copy("claude-url"); } }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 64px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    HorizontalLayout {
+                        padding: 14px; spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Chave de acesso"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                            Text { text: "Gerada automaticamente em ~/.config/cli-proxy/api-key (permissões 600)."; color: Theme.text-3; font-size: 10px; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: root.key-hint; color: Theme.text-2; font-size: 12px; vertical-alignment: center; }
+                        Btn { text: "Copiar"; y: (parent.height - 30px) / 2; clicked => { root.copy("key"); } }
+                    }
+                }
+                Rectangle {
+                    height: 122px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    VerticalLayout {
+                        padding: 12px; spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                width: 12px; height: 12px; y: (parent.height - 12px) / 2; border-radius: 6px;
+                                background: root.economy-level > 0 ? Theme.ok : #4a4b50;
+                            }
+                            Text { text: "Economia de tokens"; color: Theme.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text { text: root.saved-text; color: Theme.ok; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Rectangle {
+                                horizontal-stretch: 1; height: 30px; border-radius: 8px;
+                                background: root.economy-level == 0 ? Theme.accent : Theme.surface-2;
+                                border-width: 1px; border-color: root.economy-level == 0 ? transparent : #34353b;
+                                Text {
+                                    text: "Original";
+                                    color: root.economy-level == 0 ? white : Theme.text-2;
+                                    font-size: 11px; font-weight: 600;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.economy-level = 0; root.set-economy(0); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; height: 30px; border-radius: 8px;
+                                background: root.economy-level == 1 ? Theme.accent : Theme.surface-2;
+                                border-width: 1px; border-color: root.economy-level == 1 ? transparent : #34353b;
+                                Text {
+                                    text: "Essencial";
+                                    color: root.economy-level == 1 ? white : Theme.text-2;
+                                    font-size: 11px; font-weight: 600;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.economy-level = 1; root.set-economy(1); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; height: 30px; border-radius: 8px;
+                                background: root.economy-level == 2 ? Theme.accent : Theme.surface-2;
+                                border-width: 1px; border-color: root.economy-level == 2 ? transparent : #34353b;
+                                Text {
+                                    text: "Equilibrada";
+                                    color: root.economy-level == 2 ? white : Theme.text-2;
+                                    font-size: 11px; font-weight: 600;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.economy-level = 2; root.set-economy(2); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; height: 30px; border-radius: 8px;
+                                background: root.economy-level == 3 ? Theme.accent : Theme.surface-2;
+                                border-width: 1px; border-color: root.economy-level == 3 ? transparent : #34353b;
+                                Text {
+                                    text: "Máxima";
+                                    color: root.economy-level == 3 ? white : Theme.text-2;
+                                    font-size: 11px; font-weight: 600;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.economy-level = 3; root.set-economy(3); } }
+                            }
+                        }
+                        Text {
+                            text: root.economy-level == 0 ? "Sem compressão · o prompt vai integralmente ao modelo."
+                                : root.economy-level == 1 ? "Baixa · só sem perda na última mensagem; nada é descartado."
+                                : root.economy-level == 2 ? "Média · sem perda no Headroom + histórico antigo compactado."
+                                : "Máxima · também resume logs, buscas e diffs da última mensagem (com perda).";
+                            color: Theme.text-3; font-size: 10px; wrap: word-wrap;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 64px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    HorizontalLayout {
+                        padding: 14px; spacing: 10px;
+                        Rectangle {
+                            width: 12px; height: 12px; y: (parent.height - 12px) / 2; border-radius: 6px;
+                            background: root.anthropic-on ? Theme.ok : #4a4b50;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "API Anthropic (/v1/messages)"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                            Text {
+                                text: root.anthropic-on ? "Ativa · Claude Code e clientes Anthropic nativos." : "Desligada · somente OpenAI (/v1/chat/completions).";
+                                color: Theme.text-3; font-size: 10px;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            width: 36px; height: 20px; y: (parent.height - 20px) / 2; border-radius: 10px;
+                            background: root.anthropic-on ? Theme.ok : #4a4a4f;
+                            border-width: 1px; border-color: #3a3b40;
+                            Rectangle {
+                                x: root.anthropic-on ? 19px : 3px; y: 3px; width: 14px; height: 14px; border-radius: 7px; background: white;
+                            }
+                            TouchArea { clicked => { root.set-anthropic(!root.anthropic-on); } }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 88px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    VerticalLayout {
+                        padding: 12px; spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                width: 12px; height: 12px; y: (parent.height - 12px) / 2; border-radius: 6px;
+                                background: root.write-on ? Theme.ok : #4a4b50;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 4px;
+                                Text { text: "Escrita no workspace"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                Text {
+                                    text: root.write-on ? "Ligada · agentes editam e rodam shell só dentro do workspace da sessão." : "Desligada · agentes só respondem texto (modo antigo).";
+                                    color: Theme.text-3; font-size: 10px;
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Rectangle {
+                                width: 36px; height: 20px; y: (parent.height - 20px) / 2; border-radius: 10px;
+                                background: root.write-on ? Theme.ok : #4a4a4f;
+                                border-width: 1px; border-color: #3a3b40;
+                                Rectangle {
+                                    x: root.write-on ? 19px : 3px; y: 3px; width: 14px; height: 14px; border-radius: 7px; background: white;
+                                }
+                                TouchArea { clicked => { root.set-write(!root.write-on); } }
+                            }
+                        }
+                        if root.workspace-text != "": Text {
+                            text: "Workspace padrão: " + root.workspace-text;
+                            color: Theme.text-3; font-size: 10px; overflow: elide;
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 196px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    VerticalLayout {
+                        padding: 12px; spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                width: 12px; height: 12px; y: (parent.height - 12px) / 2; border-radius: 6px;
+                                background: root.jev-key-configured ? Theme.ok : #4a4b50;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: "Roteador automático"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                Text {
+                                    text: "Pseudo-modelo auto/router: julga a tarefa; preço, cota e cooldown filtram a rota.";
+                                    color: Theme.text-3; font-size: 10px; wrap: word-wrap;
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text { text: root.jev-key-source-text; color: Theme.text-2; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Rectangle {
+                                horizontal-stretch: 1; height: 30px; border-radius: 8px;
+                                background: root.jev-mode == "off" ? Theme.accent : Theme.surface-2;
+                                border-width: 1px; border-color: root.jev-mode == "off" ? transparent : #34353b;
+                                Text { text: "Desligado"; color: root.jev-mode == "off" ? white : Theme.text-2; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.jev-mode = "off"; root.set-jev-mode("off"); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; height: 30px; border-radius: 8px;
+                                background: root.jev-mode == "shadow" ? Theme.accent : Theme.surface-2;
+                                border-width: 1px; border-color: root.jev-mode == "shadow" ? transparent : #34353b;
+                                Text { text: "Sombra"; color: root.jev-mode == "shadow" ? white : Theme.text-2; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.jev-mode = "shadow"; root.set-jev-mode("shadow"); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1; height: 30px; border-radius: 8px;
+                                background: root.jev-mode == "on" ? Theme.accent : Theme.surface-2;
+                                border-width: 1px; border-color: root.jev-mode == "on" ? transparent : #34353b;
+                                Text { text: "Ativo"; color: root.jev-mode == "on" ? white : Theme.text-2; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.jev-mode = "on"; root.set-jev-mode("on"); } }
+                            }
+                        }
+                        Text {
+                            text: root.jev-mode == "off" ? "Desligado · nenhuma chamada ao Jev."
+                                : root.jev-mode == "shadow" ? "Sombra · chama o Jev e só registra a decisão (a rota não muda)."
+                                : "Ativo · só vale para model auto/router; modelo explícito sempre vence.";
+                            color: Theme.text-3; font-size: 10px; wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            jev-key-input := LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: root.jev-key-configured ? "Chave já salva — cole uma nova para trocar" : "Cole a chave do roteador";
+                                text: "";
+                                input-type: password;
+                            }
+                            Btn { text: "Salvar chave"; kind: "primary"; clicked => { root.set-jev-key(jev-key-input.text, false); jev-key-input.text = ""; } }
+                            Btn { text: "Limpar"; kind: "danger"; clicked => { root.set-jev-key("", true); jev-key-input.text = ""; } }
+                        }
+                        Text { text: root.jev-stats-text; color: Theme.text-3; font-size: 10px; }
+                    }
+                }
+                SectionTitle { text: "App"; }
+                Rectangle {
+                    height: 64px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    HorizontalLayout {
+                        padding: 14px; spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Iniciar ao fazer login"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                            Text { text: "Abre o ícone na bandeja junto com o macOS."; color: Theme.text-3; font-size: 10px; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            width: 36px; height: 20px; y: (parent.height - 20px) / 2; border-radius: 10px;
+                            background: root.auto-start ? Theme.ok : #4a4a4f;
+                            border-width: 1px; border-color: #3a3b40;
+                            Rectangle {
+                                x: root.auto-start ? 19px : 3px; y: 3px; width: 14px; height: 14px; border-radius: 7px; background: white;
+                            }
+                            TouchArea { clicked => { root.set-auto-start(!root.auto-start); } }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 64px; border-radius: 12px; background: Theme.surface; border-width: 1px; border-color: Theme.line;
+                    HorizontalLayout {
+                        padding: 14px; spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: "Diagnóstico"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                            Text { text: "Log do proxy e reinício do processo."; color: Theme.text-3; font-size: 10px; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Btn { text: "Abrir log"; y: (parent.height - 30px) / 2; clicked => { root.open-log(); } }
+                        Btn { text: "Reiniciar proxy"; y: (parent.height - 30px) / 2; clicked => { root.restart-proxy(); } }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Text { text: root.version + " · proxy-tray"; color: Theme.text-3; font-size: 10px; horizontal-alignment: center; }
+            }
+        }
+    }
+}

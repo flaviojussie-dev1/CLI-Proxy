@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3039"/><stop offset="1" stop-color="#101318"/>
+    </linearGradient>
+    <linearGradient id="hub" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4ade80"/><stop offset="1" stop-color="#16a34a"/>
+    </linearGradient>
+  </defs>
+  <rect x="70" y="100" width="912" height="912" rx="224" fill="#000" opacity=".28"/>
+  <rect x="56" y="56" width="912" height="912" rx="210" fill="url(#body)" stroke="#ffffff" stroke-opacity=".22" stroke-width="3"/>
+  <g stroke="#e2e9f3" stroke-width="28" stroke-opacity=".8">
+    <line x1="512" y1="512" x2="512" y2="226"/><line x1="512" y1="512" x2="760" y2="369"/>
+    <line x1="512" y1="512" x2="760" y2="655"/><line x1="512" y1="512" x2="512" y2="798"/>
+    <line x1="512" y1="512" x2="264" y2="655"/><line x1="512" y1="512" x2="264" y2="369"/>
+  </g>
+  <g fill="#ffffff" opacity=".65">
+    <circle cx="616" cy="452" r="11"/><circle cx="680" cy="415" r="11"/><circle cx="616" cy="572" r="11"/>
+    <circle cx="680" cy="609" r="11"/><circle cx="512" cy="706" r="11"/><circle cx="344" cy="609" r="11"/>
+    <circle cx="344" cy="415" r="11"/><circle cx="408" cy="452" r="11"/>
+  </g>
+  <g>
+    <circle cx="512" cy="226" r="68" fill="#3b82f6"/><circle cx="512" cy="226" r="28" fill="#fff"/>
+    <circle cx="760" cy="369" r="68" fill="#22c55e"/><circle cx="760" cy="369" r="28" fill="#fff"/>
+    <circle cx="760" cy="655" r="68" fill="#ff9f0a"/><circle cx="760" cy="655" r="28" fill="#fff"/>
+    <circle cx="512" cy="798" r="68" fill="#af52de"/><circle cx="512" cy="798" r="28" fill="#fff"/>
+    <circle cx="264" cy="655" r="68" fill="#ff6482"/><circle cx="264" cy="655" r="28" fill="#fff"/>
+    <circle cx="264" cy="369" r="68" fill="#e8eef5"/><circle cx="264" cy="369" r="28" fill="#262c36"/>
+    <circle cx="512" cy="512" r="126" fill="url(#hub)"/>
+    <circle cx="512" cy="512" r="52" fill="#f8fafc"/><circle cx="512" cy="512" r="24" fill="#161e1a"/>
+  </g>
+</svg>
