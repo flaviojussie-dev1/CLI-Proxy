@@ -717,6 +717,24 @@ def _codex_monthly_budget():
                     _plan_cfg("codex", "orcamento_chamadas", 60), 1)
 
 
+def _forecast_overshoot(rate_fn, budget, reset_ts, reserve_pct=10.0, min_hist_s=3600.0):
+    """Projecao generica: taxa real (SQLite) x tempo restante vs orcamento.
+    rate_fn(since_ts) -> consumo cumulado na janela. Overflow projetado acima
+    da reserva -> True. Sem historico ou taxa nao-positiva -> False."""
+    left = reset_ts - time.time()
+    if left <= 0:
+        return False
+    try:
+        u_now = float(rate_fn(time.time()))
+        u_prev = float(rate_fn(time.time() - min_hist_s))
+    except Exception:
+        return False
+    slope = (u_now - u_prev) / max(min_hist_s, 1.0)
+    if slope <= 0:
+        return False
+    return u_now + slope * left > float(budget) * (1.0 - reserve_pct / 100.0)
+
+
 def _codex_monthly_pace_block(public_id):
     """Pacing mensal do Codex: o provedor so publica janelas de 5h e 7d,
     entao a economia de 1 mes e feita por orcamento de chamadas no SQLite.
@@ -730,7 +748,18 @@ def _codex_monthly_pace_block(public_id):
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
     used = db_requests_count("codex", month_start)
     budget = _codex_monthly_budget()
-    return used > frac * budget + 0.10 * budget
+    if used > frac * budget + 0.10 * budget:
+        return True
+    from datetime import datetime
+    now = datetime.now()
+    if now.month == 12:
+        nxt = now.replace(year=now.year + 1, month=1, day=1)
+    else:
+        nxt = now.replace(month=now.month + 1, day=1)
+    return _forecast_overshoot(
+        lambda since: db_requests_count("codex", since),
+        budget, nxt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp(),
+        _plan_cfg("codex", "reserva_percent", 10))
 
 
 def db_tokens_used(prefix, since_ts):
@@ -797,7 +826,11 @@ def _xiaomi_monthly_pace_block(public_id):
     now = time.time()
     frac = max(0.0, min(1.0, (now - start) / max(reset - start, 1.0)))
     used = baseline + db_tokens_used("xiamo-mimo", start)
-    return used > frac * budget + 0.10 * budget
+    if used > frac * budget + 0.10 * budget:
+        return True
+    return _forecast_overshoot(
+        lambda since: baseline + db_tokens_used("xiamo-mimo", max(since, start)),
+        budget, reset, _plan_cfg("xiaomi-mimo", "reserva_percent", 10))
 
 
 def db_cost_used(prefix, since_ts):
@@ -846,7 +879,11 @@ def _deepseek_usd_pace_block(public_id):
         anchor += window_s
     frac = max(0.0, min(1.0, (now - anchor) / window_s))
     spent = db_cost_used("deepseek", anchor)
-    return spent > frac * budget + 0.05 * budget
+    if spent > frac * budget + 0.05 * budget:
+        return True
+    return _forecast_overshoot(
+        lambda since: db_cost_used("deepseek", max(since, anchor)),
+        budget, anchor + window_s, _plan_cfg("deepseek", "reserva_percent", 10))
 
 
 _ZAI_LITE_START = "2027-02-01"  # V2: planos Lite com creditos (antes: 120 prompts/5h)
@@ -874,11 +911,22 @@ def _zai_pace_block(public_id):
     h5 = db_requests_count("z-ai/", time.time() - 5 * 3600)
     if h5 >= h5_limit * margin:
         return True
+    # preditivo: ritmo sustentado atual projetado numa janela de 5h inteira
+    if _forecast_overshoot(
+        lambda since: db_requests_count("z-ai/", since),
+        h5_limit * margin, time.time() + 5 * 3600,
+        _plan_cfg("z-ai", "reserva_percent", 10), min_hist_s=1800.0):
+        return True
     if v2:
-        # janela semanal rolante de 7d
+        # janela semanal rolante de 7d + projecao de ritmo sustentado
         week = db_requests_count("z-ai/", time.time() - 7 * 86400)
         weekly_limit = float(cfg_v2.get("creditos_semanais", 10000.0))
         if week >= weekly_limit * margin:
+            return True
+        if _forecast_overshoot(
+            lambda since: db_requests_count("z-ai/", since),
+            weekly_limit * margin, time.time() + 7 * 86400,
+            _plan_cfg("z-ai", "reserva_percent", 10), min_hist_s=3600.0):
             return True
     return False
 
