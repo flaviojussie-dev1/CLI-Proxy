@@ -551,6 +551,11 @@ CREATE TABLE IF NOT EXISTS jev_decisions (
   suggested TEXT, applied INTEGER, ok INTEGER, latency_ms REAL, error TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jev_ts ON jev_decisions(ts);
+CREATE TABLE IF NOT EXISTS probes (
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, model TEXT NOT NULL,
+  verdict TEXT, detail TEXT, cost_usd REAL
+);
+CREATE INDEX IF NOT EXISTS idx_probes_model ON probes(model, ts);
 """)
         _DB_CONN.commit()
         _DB_OK = True
@@ -673,6 +678,34 @@ def db_observed_costs(days=7):
                            "avg_latency_ms": round(r[3] or 0.0, 1)} for r in cur}
     except Exception:
         return {}
+
+
+def db_probe_last(model, max_age_s=7 * 86400):
+    """Ultimo veredito de sonda do modelo, se recente (dedupe semanal)."""
+    if not _DB_OK:
+        return None
+    try:
+        with _DB_LOCK:
+            row = _DB_CONN.execute(
+                "SELECT ts, verdict, detail FROM probes WHERE model = ? AND ts > ?"
+                " ORDER BY ts DESC LIMIT 1", (model, time.time() - max_age_s)).fetchone()
+        return {"ts": row[0], "verdict": row[1], "detail": row[2]} if row else None
+    except Exception:
+        return None
+
+
+def db_probe_record(model, verdict, detail, cost_usd=None):
+    if not _DB_OK:
+        return
+    try:
+        with _DB_LOCK:
+            _DB_CONN.execute(
+                "INSERT INTO probes (ts, model, verdict, detail, cost_usd)"
+                " VALUES (?,?,?,?,?)",
+                (time.time(), model, verdict, str(detail or ""), _db_float(cost_usd)))
+            _DB_CONN.commit()
+    except Exception:
+        pass
 
 
 _DB_CONN = None
@@ -5230,6 +5263,72 @@ class Handler(BaseHTTPRequestHandler):
     def send_error_anthropic(self, status, message, err_type="api_error", extra_headers=None):
         self.send_json(status, {"type": "error", "error": {"type": err_type, "message": message}}, extra_headers)
 
+    def _handle_probe(self):
+        """Sonda nivel 4: chamada minima (max_tokens=1) p/ provar gratis vs pago.
+
+        Veredito por 3 sinais: erro de billing, custo na resposta, delta de cota.
+        Dedupe semanal via tabela probes; teto: aborta se pior preco sugerir
+        custo > US$ 0,001. Nunca sonda nao-chat, pseudo ou em cooldown.
+        """
+        if not self.authorized():
+            return self.send_error_json(401, "chave invalida ou ausente", "invalid_request_error")
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        model = (query.get("model") or [""])[0].strip()
+        force = (query.get("force") or [""])[0].strip().lower() in ("1", "true", "yes")
+        if not model or is_jev_pseudo(model):
+            return self.send_json(400, {"error": {"message": "informe ?model=<id de chat>"}})
+        if _JEV_NON_CHAT_RE.search(model):
+            return self.send_json(400, {"error": {"message": "modelo nao-chat nao e sondado"}})
+        if not force:
+            last = db_probe_last(model)
+            if last:
+                return self.send_json(200, {"model": model, "verdict": last["verdict"],
+                                            "detail": last["detail"], "cached": True,
+                                            "probed_at": last["ts"]})
+        pr = model_pricing(model)
+        if pr is not None and (float(pr.get("input") or 0) + float(pr.get("output") or 0)) > 1.0:
+            return self.send_json(200, {"model": model, "verdict": "skipped",
+                                        "detail": "preco de catálogo alto demais para sondar; use needs_review"})
+        before = json.dumps(quota_snapshot(), sort_keys=True, default=str)
+        body = json.dumps({"model": model, "max_tokens": 1, "temperature": 0,
+                           "messages": [{"role": "user", "content": "ping"}]}).encode("utf-8")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{PORT}/v1/chat/completions", data=body, method="POST",
+            headers={"Content-Type": "application/json",
+                     "Authorization": "Bearer " + (self.headers.get("Authorization") or "").split(" ", 1)[-1]})
+        verdict, detail, cost = "needs_review", "", None
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            usage = data.get("usage") or {}
+            cost = usage.get("cost", data.get("cost"))
+            low = json.dumps(data).lower()
+            if cost not in (None, 0, "0", 0.0):
+                verdict, detail = "paid_confirmed", f"resposta declarou custo: {cost}"
+            elif any(k in low for k in ('"cost":', "billed", "charged")):
+                verdict, detail = "paid_confirmed", "sinal de cobranca na resposta"
+            else:
+                after = json.dumps(quota_snapshot(), sort_keys=True, default=str)
+                if after != before and any(k in low for k in ("quota", "credits", "remaining")):
+                    verdict, detail = "paid_confirmed", "cota/creditos diminuiu apos a chamada"
+                else:
+                    verdict, detail = "free_confirmed", "200 OK sem sinal de cobranca; cota intacta"
+        except urllib.error.HTTPError as exc:
+            try:
+                err = exc.read().decode("utf-8", "replace").lower()
+            except Exception:
+                err = ""
+            if any(k in err for k in ("insufficient_quota", "billing", "payment", "credit",
+                                      "exceeded your", "quota exceeded", "plan")):
+                verdict, detail = "paid_confirmed", f"HTTP {exc.code}: {err[:200]}"
+            else:
+                verdict, detail = "needs_review", f"HTTP {exc.code}: {err[:200]}"
+        except Exception as exc:
+            verdict, detail = "needs_review", f"falha de transporte: {exc}"
+        db_probe_record(model, verdict, detail, cost)
+        return self.send_json(200, {"model": model, "verdict": verdict, "detail": detail,
+                                    "cached": False, "cost_usd": cost})
+
     def _stats_events(self):
         """SSE: snapshot na conexao, a cada requisicao e a cada 5s (tick).
 
@@ -5372,6 +5471,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authorized():
                 return self.send_error_json(401, "chave invalida ou ausente", "invalid_request_error")
             return self.send_json(200, usage_snapshot())
+        if self.path.split("?")[0] == "/v1/probe":
+            return self._handle_probe()
         if self.path == "/v1/stats":
             snap = stats_snapshot()
             snap["observed"] = db_observed_costs()

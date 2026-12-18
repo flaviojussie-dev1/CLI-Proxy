@@ -109,6 +109,35 @@ def main():
                 report.setdefault("semantic_suggestions", []).append(sug)
     except Exception as _e:
         report["semantic_error"] = str(_e)
+    # Nivel 4 (sonda): para o que continua sem classe, uma chamada minima
+    # (max_tokens=1) decide por evidencia do provedor. free_confirmed libera
+    # auto-cura no cheap; paid_confirmed fica no relatorio; resto needs_review.
+    try:
+        import urllib.request, urllib.error
+        key = open(os.path.expanduser("~/.config/cli-proxy/api-key"), encoding="utf-8").read().strip()
+        port = os.environ.get("PORT", "8787")
+        report["probe_results"] = []
+        for item in [i for i in report["not_curated"] if i["class"] == "unknown"]:
+            url = f"http://127.0.0.1:{port}/v1/probe?model={urllib.parse.quote(item['model'])}"
+            req = urllib.request.Request(url, headers={"Authorization": "Bearer " + key})
+            try:
+                with urllib.request.urlopen(req, timeout=180) as resp:
+                    res = json.loads(resp.read().decode("utf-8"))
+                item["probe"] = {"verdict": res.get("verdict"), "detail": res.get("detail"),
+                                 "cached": res.get("cached")}
+                report["probe_results"].append(item["model"])
+                if res.get("verdict") == "free_confirmed" and update:
+                    cheap = curated.setdefault("cheap", [])
+                    if item["model"] not in cheap:
+                        cheap.append(item["model"])
+                        report.setdefault("added_to_cheap", []).append(item["model"])
+                        report["added_to_cheap_by_probe"] = True
+            except Exception as exc:
+                item["probe"] = {"error": str(exc)[:200]}
+    except Exception as _e:
+        report["probe_error"] = str(_e)
+    except Exception as _e:
+        report["semantic_error"] = str(_e)
     report["n_not_curated"] = len(report["not_curated"])
     report["n_added"] = len(report["added_to_cheap"])
     os.makedirs(REPORT_DIR, exist_ok=True)
