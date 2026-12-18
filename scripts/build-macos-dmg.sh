@@ -16,6 +16,12 @@ rm -rf "$APP_DIR" "$STAGING"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$STAGING"
 cp "$ROOT/proxy-tray/target/release/proxy-tray" "$APP_DIR/Contents/MacOS/proxy-tray"
 cp "$ROOT/proxy.py" "$APP_DIR/Contents/Resources/proxy.py"
+# MiniLM (classificacao semantica) e dataset curado local (fallback)
+if [ -f "$HOME/.config/cli-proxy/models/minilm-l6-int8.onnx" ]; then
+  mkdir -p "$APP_DIR/Contents/Resources/models"
+  cp "$HOME/.config/cli-proxy/models/minilm-l6-int8.onnx" "$APP_DIR/Contents/Resources/models/"
+  cp "$HOME/.config/cli-proxy/models/vocab.txt" "$APP_DIR/Contents/Resources/models/" 2>/dev/null || true
+fi
 cp "$ROOT/proxy-tray/assets/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 chmod +x "$APP_DIR/Contents/MacOS/proxy-tray"
 

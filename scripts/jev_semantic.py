@@ -15,8 +15,21 @@ import json, math, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 CFG = os.path.expanduser("~/.config/cli-proxy")
-MODEL_PATH = os.environ.get("MINILM_PATH", os.path.join(CFG, "models", "minilm-l6-int8.onnx"))
-VOCAB_PATH = os.path.join(CFG, "models", "vocab.txt")
+_APP_RES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "dist", "macos", "CLI Proxy.app", "Contents", "Resources", "models")
+
+def _first_existing(*cands):
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return None
+
+MODEL_PATH = os.environ.get("MINILM_PATH") or _first_existing(
+    os.path.join(_APP_RES, "minilm-l6-int8.onnx"),
+    os.path.join(CFG, "models", "minilm-l6-int8.onnx"))
+VOCAB_PATH = os.environ.get("MINILM_VOCAB") or _first_existing(
+    os.path.join(_APP_RES, "vocab.txt"),
+    os.path.join(CFG, "models", "vocab.txt"))
 INDEX_PATH = os.environ.get("JEV_KNN_INDEX", os.path.join(CFG, "jev-knn.json"))
 MAX_SEQ = 32
 DIM = 384

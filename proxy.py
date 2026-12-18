@@ -2649,6 +2649,36 @@ OPENAI_COMPAT_PROVIDERS = {}  # nome -> cfg (mutado no reload; referencias vivem
 _PROVIDER_MODELS_CACHE = {}  # nome -> {"ts", "ids", "ok"}
 _PROVIDER_MODELS_LOCK = threading.Lock()
 _PROVIDER_REGISTRY_LOCK = threading.Lock()
+# Provedores PADRAO embutidos para distribuicao: anonimos funcionam de
+# cara; os com key_env ativam quando o usuario cadastrar a key. NUNCA
+# incluem segredos — providers.json pessoal nunca e embutido.
+DEFAULT_PROVIDERS = [
+    {"name": "kilo", "base_url": "https://ai-gateway.kilo.ai/api/v1",
+     "anonymous_free_only": True,
+     "models": ["kilo-auto/free", "upstage/solar-mini-4-5-free",
+                "scaledown/toolcall:free", "recursive/flint-v1.1:free",
+                "nvidia/nemotron-3.5-lightning:free", "openrouter/free"],
+     "nota": "Anonimo: 100 req/h por IP. Catalogo sincronizado ao vivo (so free disponiveis)."},
+    {"name": "pollinations", "base_url": "https://text.pollinations.ai/openai",
+     "anonymous_free_only": True, "only_models": True, "models": ["openai"],
+     "nota": "Anonimo: 1 resposta/45s. Uso manual/emergencia (fora do Jev)."},
+    {"name": "openrouter", "base_url": "https://openrouter.ai/api/v1",
+     "key_env": "OPENROUTER_API_KEY", "sync_free_live": True, "timeout": 120,
+     "nota": "Key gratis em openrouter.ai/keys."},
+    {"name": "groq", "base_url": "https://api.groq.com/openai/v1",
+     "key_env": "GROQ_API_KEY", "free_tier": True, "timeout": 60,
+     "nota": "Key gratis em console.groq.com. Free tier por rate limit."},
+    {"name": "vercel", "base_url": "https://ai-gateway.vercel.sh/v1",
+     "key_env": "VERCEL_AI_GATEWAY_KEY", "sync_free_live": True, "timeout": 120,
+     "nota": "Key em vercel.com -> AI Gateway. sync_free_live: so os $0 entram."},
+    {"name": "deepseek", "base_url": "https://api.deepseek.com",
+     "key_env": "DEEPSEEK_API_KEY",
+     "nota": "Pre-pago; pacing mensal por USD no plans.json."},
+    {"name": "mistral", "base_url": "https://api.mistral.ai/v1",
+     "key_env": "MISTRAL_API_KEY",
+     "nota": "Free tier com rate limits; prompts podem treinar modelos."},
+]
+
 _PROVIDER_REGISTRY_SIG = None
 PROVIDER_MODELS_TTL = 60
 
@@ -2784,6 +2814,20 @@ def _refresh_provider_registry(force=False):
         if not force and sig == _PROVIDER_REGISTRY_SIG:
             return OPENAI_COMPAT_PROVIDERS
         merged = {}
+        try:
+            if not os.path.isfile(PROVIDERS_FILE):
+                parent = os.path.dirname(PROVIDERS_FILE)
+                if parent:
+                    os.makedirs(parent, mode=0o700, exist_ok=True)
+                with open(PROVIDERS_FILE, "w", encoding="utf-8") as fh:
+                    json.dump({"providers": DEFAULT_PROVIDERS}, fh, indent=2, ensure_ascii=False)
+                try:
+                    os.chmod(PROVIDERS_FILE, 0o600)
+                except OSError:
+                    pass
+                print("llm-proxy: providers.json padrao materializado (1a execucao)", file=sys.stderr)
+        except Exception:
+            pass
         for name_raw, entry in _load_providers_file():
             parsed = _provider_entry(name_raw, entry)
             if parsed:
@@ -3752,6 +3796,7 @@ _JEV_NON_CHAT_RE = re.compile(
     re.IGNORECASE)
 
 
+_CURATED_TTL = _env_int("PROXY_CURATED_TTL", 600, 60)  # 10 min: segue o GitHub
 _CURATED_REMOTE_CACHE = {"ts": 0, "data": None}
 _CURATED_URL_DEFAULT = "https://raw.githubusercontent.com/flaviojussie-dev1/CLI-Proxy/main/curated/jev-models.json"
 _env_curated = os.environ.get("PROXY_CURATED_URL")
@@ -3765,7 +3810,7 @@ def _curated_remote_dataset():
     now = time.time()
     if not CURATED_URL:
         return None
-    if now - _CURATED_REMOTE_CACHE["ts"] < 3600 and _CURATED_REMOTE_CACHE["data"] is not None:
+    if now - _CURATED_REMOTE_CACHE["ts"] < _CURATED_TTL and _CURATED_REMOTE_CACHE["data"] is not None:
         return _CURATED_REMOTE_CACHE["data"]
     data = None
     source = "remote"
@@ -6548,6 +6593,7 @@ def main():
     threading.Thread(target=fetch_price_catalog, kwargs={"refresh": True}, daemon=True).start()
     threading.Thread(target=_cooldown_recheck_loop, daemon=True).start()
     _quota_refresh_async()
+    threading.Thread(target=_curated_remote_dataset, daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"llm-proxy no ar: http://{HOST}:{PORT}/v1  muse={len(MODELS)} opencode={len(OPENCODE_MODELS)} modelos", file=sys.stderr)
     print("Ctrl+C para parar. Base URL para as CLIs: http://127.0.0.1:8787/v1", file=sys.stderr)
