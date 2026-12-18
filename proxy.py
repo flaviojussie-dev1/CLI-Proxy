@@ -2409,7 +2409,7 @@ def agy_rpc(method, body, timeout=10):
     req = urllib.request.Request(
         f"http://{addr}/exa.language_server_pb.LanguageServerService/{method}",
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-codeium-csrf-token": csrf},
+        headers={"Content-Type": "application/json", "User-Agent": "cli-proxy/1.0", "x-codeium-csrf-token": csrf},
         method="POST",
     )
     try:
@@ -2971,7 +2971,7 @@ def _fetch_provider_models(name, refresh=False):
         hit = _PROVIDER_MODELS_CACHE.get(name)
         if hit and not refresh and now - hit["ts"] < PROVIDER_MODELS_TTL:
             return list(hit["ids"]), bool(hit.get("ok", True))
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": "cli-proxy/1.0"}
     key = provider_api_key(name)
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -5319,6 +5319,7 @@ def run_openai_compat(provider_name, upstream_model, request_body):
     payload["stream"] = False
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(cfg["base_url"] + "/chat/completions", data=body,
+                                        
                                  headers=_provider_headers(provider_name, with_body=True), method="POST")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
@@ -5349,6 +5350,7 @@ def open_openai_compat_stream(provider_name, upstream_model, request_body):
     payload["stream"] = True
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(cfg["base_url"] + "/chat/completions", data=body,
+                                        
                                  headers=_provider_headers(provider_name, with_body=True), method="POST")
     try:
         return urllib.request.urlopen(req, timeout=TIMEOUT)
@@ -5869,7 +5871,7 @@ class Handler(BaseHTTPRequestHandler):
                            "messages": [{"role": "user", "content": "ping"}]}).encode("utf-8")
         req = urllib.request.Request(
             f"http://127.0.0.1:{PORT}/v1/chat/completions", data=body, method="POST",
-            headers={"Content-Type": "application/json",
+            headers={"Content-Type": "application/json", "User-Agent": "cli-proxy/1.0",
                      "Authorization": "Bearer " + (self.headers.get("Authorization") or "").split(" ", 1)[-1]})
         verdict, detail, cost = "needs_review", "", None
         try:
@@ -6452,7 +6454,7 @@ def _cooldown_recheck_loop(interval_s=3600):
                                    "messages": [{"role": "user", "content": "ping"}]}).encode("utf-8")
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{PORT}/v1/chat/completions", data=body, method="POST",
-                    headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+                    headers={"Content-Type": "application/json", "User-Agent": "cli-proxy/1.0", "Authorization": "Bearer " + key})
                 try:
                     with urllib.request.urlopen(req, timeout=120) as resp:
                         ok = resp.status == 200
