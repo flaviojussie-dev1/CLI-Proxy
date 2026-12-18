@@ -1206,14 +1206,25 @@ fn apply_panel_bodies(panel: &PanelWindow, bodies: &PanelBodies) {
             if group != last_group {
                 list.push(ModelInfo {
                     id: "".into(), name: "".into(), group: group.clone().into(), is_header: true,
+                    count: 0, collapsed: false,
                 });
                 last_group = group.clone();
             }
-            let display = id.strip_prefix(&format!("{group}/")).unwrap_or(id.as_str()).to_string();
+            let display = if group == "auto" { id.clone() } else { id.strip_prefix(&format!("{group}/")).unwrap_or(id.as_str()).to_string() };
             list.push(ModelInfo {
                 id: id.clone().into(), name: display.into(), group: group.into(), is_header: false,
+                count: 0, collapsed: false,
             });
             real_count += 1;
+        }
+        {
+            let mut counts: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
+            for item in list.iter().filter(|m| !m.is_header) {
+                *counts.entry(item.group.to_string()).or_insert(0) += 1;
+            }
+            for item in list.iter_mut().filter(|m| m.is_header) {
+                item.count = counts.get(item.group.as_str()).copied().unwrap_or(0);
+            }
         }
         panel.set_models_count(real_count);
         panel.set_models(list.as_slice().into());
@@ -1238,7 +1249,7 @@ fn apply_panel_bodies(panel: &PanelWindow, bodies: &PanelBodies) {
                     if !g("compress") && settings.as_ref().and_then(|j| j.get("compress")).is_some() { 0 }
                     else if g("compress_lossy") { 3 }
                     else if g("compact_history") { 2 }
-                    else { 1 }
+                    else { 3 }
                 }
             };
             panel.set_economy_level(lvl);
@@ -1334,26 +1345,106 @@ fn apply_panel_bodies(panel: &PanelWindow, bodies: &PanelBodies) {
                 })
             })
             .collect();
+        {
+            let cli: Vec<&ProviderInfo> = providers.iter().filter(|p| p.kind.as_str() == "cli").collect();
+            let cli_ok = cli.iter().filter(|p| p.state.as_str() == "ok").count();
+            let pending: Vec<String> = cli.iter().filter(|p| p.state.as_str() != "ok").map(|p| p.label.to_string()).collect();
+            panel.set_providers_cli(cli.len() as i32);
+            panel.set_cli_summary_text(format!("{cli_ok} / {}", cli.len()).into());
+            panel.set_cli_summary_sub(if pending.is_empty() {
+                "todas as CLIs conectadas".to_string()
+            } else if pending.len() == 1 {
+                format!("{} aguarda login", pending[0])
+            } else {
+                format!("{} aguardam login", pending.join(", "))
+            }.into());
+            let http: Vec<&ProviderInfo> = providers.iter().filter(|p| p.kind.as_str() == "http").collect();
+            let http_ok: Vec<&ProviderInfo> = http.iter().filter(|p| p.state.as_str() == "ok").copied().collect();
+            panel.set_providers_http(http.len() as i32);
+            panel.set_providers_router(providers.iter().filter(|p| p.kind.as_str() == "auto").count() as i32);
+            panel.set_providers_total(providers.len() as i32);
+            panel.set_http_summary_text(format!("{} ativos", http_ok.len()).into());
+            {
+                let names: Vec<String> = http_ok.iter().map(|p| p.label.to_string()).collect();
+                let sub = if names.len() > 3 {
+                    format!("{} +{} mais", names[..3].join(", "), names.len() - 3)
+                } else {
+                    names.join(", ")
+                };
+                panel.set_http_summary_sub(sub.into());
+            }
+        }
         panel.set_providers(providers.as_slice().into());
+        ALL_PROVIDERS.with(|all| *all.borrow_mut() = providers.clone());
+        TOOL_FILTER.with(|f| apply_tool_filter(panel, &providers, &f.borrow()));
     }
 }
 
 thread_local! {
     static MODEL_FILTER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static ALL_MODELS: std::cell::RefCell<Vec<ModelInfo>> = const { std::cell::RefCell::new(Vec::new()) };
+    static COLLAPSED_GROUPS: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
+    static TOOL_FILTER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static ALL_PROVIDERS: std::cell::RefCell<Vec<ProviderInfo>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn apply_model_filter(panel: &PanelWindow, models: &[ModelInfo], filter: &str) {
     let needle = filter.trim().to_lowercase();
-    let shown: Vec<ModelInfo> = models
-        .iter()
-        .filter(|m| needle.is_empty()
-            || m.id.to_lowercase().contains(&needle)
-            || m.name.to_lowercase().contains(&needle)
-            || m.group.to_lowercase().contains(&needle))
-        .cloned()
-        .collect();
+    // Com busca ativa, os grupos aparecem expandidos com os resultados.
+    let collapsed: std::collections::HashSet<String> = if needle.is_empty() {
+        COLLAPSED_GROUPS.with(|c| c.borrow().clone())
+    } else {
+        std::collections::HashSet::new()
+    };
+    let mut shown: Vec<ModelInfo> = Vec::new();
+    for m in models {
+        if m.is_header {
+            let mut h = m.clone();
+            h.collapsed = collapsed.contains(m.group.as_str());
+            shown.push(h);
+            continue;
+        }
+        if !needle.is_empty()
+            && !m.id.to_lowercase().contains(&needle)
+            && !m.name.to_lowercase().contains(&needle)
+            && !m.group.to_lowercase().contains(&needle)
+        {
+            continue;
+        }
+        if collapsed.contains(m.group.as_str()) { continue; }
+        shown.push(m.clone());
+    }
     panel.set_models_shown(shown.as_slice().into());
+}
+
+fn apply_tool_filter(panel: &PanelWindow, providers: &[ProviderInfo], filter: &str) {
+    let want = |p: &ProviderInfo| match filter {
+        "cli" => p.kind.as_str() == "cli",
+        "http" => p.kind.as_str() == "http",
+        "router" => p.kind.as_str() == "auto",
+        _ => true,
+    };
+    let filtered: Vec<ProviderInfo> = providers.iter().filter(|p| want(p)).cloned().collect();
+    panel.set_providers_shown(filtered.as_slice().into());
+    let (mut a, mut b): (Vec<ProviderInfo>, Vec<ProviderInfo>) = (Vec::new(), Vec::new());
+    for (i, p) in filtered.iter().enumerate() {
+        if i % 2 == 0 { a.push(p.clone()); } else { b.push(p.clone()); }
+    }
+    panel.set_providers_col_a(a.as_slice().into());
+    panel.set_providers_col_b(b.as_slice().into());
+    let (mut a3, mut b3, mut c3): (Vec<ProviderInfo>, Vec<ProviderInfo>, Vec<ProviderInfo>) =
+        (Vec::new(), Vec::new(), Vec::new());
+    for (i, p) in filtered.iter().enumerate() {
+        match i % 3 {
+            0 => a3.push(p.clone()),
+            1 => b3.push(p.clone()),
+            _ => c3.push(p.clone()),
+        }
+    }
+    panel.set_providers_col3_a(a3.as_slice().into());
+    panel.set_providers_col3_b(b3.as_slice().into());
+    panel.set_providers_col3_c(c3.as_slice().into());
 }
 
 // Snippets prontos por ferramenta (aba Como usar / cartao da ferramenta)
@@ -1971,19 +2062,18 @@ fn activate_panel_window(_panel: &PanelWindow) {}
 /// Mostra o painel centralizado e ativado; devolve o resultado do show().
 fn show_panel(panel: &PanelWindow) -> bool {
     set_app_activation_policy(true);
-    center_panel(panel);
     let ok = panel.show().is_ok();
     eprintln!("proxy-tray: painel show() -> {ok}");
     if ok { activate_panel_window(panel); }
     ok
 }
 
-/// Centraliza o painel na tela com o tamanho real dele (1040x700, limitado
+/// Centraliza o painel na tela com o tamanho real dele (1320x800, limitado
 /// a tela). Antes o calculo usava 760px e a janela nascia deslocada.
 fn center_panel(panel: &PanelWindow) {
     let (sw, sh) = screen_bounds();
-    let w = 1040.min((sw - 16).max(320));
-    let h = 700.min((sh - 16).max(240));
+    let w = 1320.min((sw - 16).max(740));
+    let h = 800.min((sh - 16).max(560));
     panel.window().set_size(slint::LogicalSize::new(w as f32, h as f32));
     let x = ((sw - w) / 2).max(8) as f32;
     let y = ((sh - h) / 2).max(8) as f32;
@@ -2160,6 +2250,7 @@ fn build_tray() -> Option<tray_icon::TrayIcon> {
 fn main() {
     // Painel completo: janela nativa, aberta pelo botao "Abrir o painel".
     let panel = PanelWindow::new().expect("erro ao criar o painel");
+    center_panel(&panel); // so na primeira vez: depois vale tamanho/posicao/maximizado do usuario
     let panel_visible: Arc<Mutex<bool>> = Arc::new(Mutex::new(false));
     let popover_visible: Arc<Mutex<bool>> = Arc::new(Mutex::new(false));
     let popover = AppWindow::new().expect("erro ao criar o popover");
@@ -2187,6 +2278,24 @@ fn main() {
             }
             *pv.lock().unwrap() = false;
             set_app_activation_policy(false);
+        });
+    }
+
+    {
+        let weak_panel = panel.as_weak();
+        panel.on_window_minimize(move || {
+            if let Some(panel) = weak_panel.upgrade() {
+                panel.window().set_minimized(true);
+            }
+        });
+    }
+    {
+        let weak_panel = panel.as_weak();
+        panel.on_window_toggle_maximize(move || {
+            if let Some(panel) = weak_panel.upgrade() {
+                let w = panel.window();
+                w.set_maximized(!w.is_maximized());
+            }
         });
     }
 
@@ -2311,7 +2420,6 @@ fn main() {
         }
     });
     let weak_panel = panel.as_weak();
-    let weak_panel = panel.as_weak();
     panel.on_set_jev_mode(move |mode| {
         let mode_s = mode.to_string();
         let ok = set_jev_mode(&mode_s);
@@ -2425,6 +2533,27 @@ fn main() {
         });
     });
     let weak_panel = panel.as_weak();
+    let weak_for_key = panel.as_weak();
+    panel.on_set_provider_key(move |name, key| {
+        let payload = serde_json::json!({
+            "action": "upsert",
+            "provider": {"name": name.as_str(), "api_key": key.as_str()},
+        });
+        let resp = http_post("/v1/providers", &payload.to_string());
+        let parsed_ok = resp.as_deref()
+            .and_then(|r| Json::parse(r))
+            .and_then(|j| j.get("ok").map(|v| v.as_bool()))
+            .unwrap_or(false);
+        let (ok, msg) = if parsed_ok {
+            (true, format!("Key de {} salva.", name.as_str()))
+        } else {
+            (false, format!("Falha ao salvar key de {}.", name.as_str()))
+        };
+        if let Some(panel) = weak_for_key.upgrade() {
+            panel.set_notice(if ok { format!("✅ {}", msg).into() } else { msg.into() });
+            refresh_panel(&panel);
+        }
+    });
     panel.on_add_provider(move |name, label, base_url, key_env, api_key, models| {
         let (ok, msg) = add_provider(name.as_str(), label.as_str(), base_url.as_str(), key_env.as_str(), api_key.as_str(), models.as_str());
         if let Some(panel) = weak_panel.upgrade() {
@@ -2462,6 +2591,51 @@ fn main() {
             ALL_MODELS.with(|all| apply_model_filter(&panel, &all.borrow(), filter.as_str()));
         }
     });
+
+    {
+        let weak_panel = panel.as_weak();
+        panel.on_toggle_model_group(move |group| {
+            COLLAPSED_GROUPS.with(|c| {
+                let mut set = c.borrow_mut();
+                if !set.remove(group.as_str()) { set.insert(group.to_string()); }
+            });
+            if let Some(panel) = weak_panel.upgrade() {
+                let filter = MODEL_FILTER.with(|f| f.borrow().clone());
+                ALL_MODELS.with(|all| apply_model_filter(&panel, &all.borrow(), &filter));
+            }
+        });
+    }
+    {
+        let weak_panel = panel.as_weak();
+        panel.on_set_all_model_groups(move |collapse| {
+            COLLAPSED_GROUPS.with(|c| {
+                let mut set = c.borrow_mut();
+                if collapse {
+                    ALL_MODELS.with(|all| {
+                        for m in all.borrow().iter().filter(|m| m.is_header) {
+                            set.insert(m.group.to_string());
+                        }
+                    });
+                } else {
+                    set.clear();
+                }
+            });
+            if let Some(panel) = weak_panel.upgrade() {
+                let filter = MODEL_FILTER.with(|f| f.borrow().clone());
+                ALL_MODELS.with(|all| apply_model_filter(&panel, &all.borrow(), &filter));
+            }
+        });
+    }
+
+    {
+        let weak_panel = panel.as_weak();
+        panel.on_set_tool_filter(move |filter| {
+            TOOL_FILTER.with(|f| *f.borrow_mut() = filter.as_str().to_string());
+            if let Some(panel) = weak_panel.upgrade() {
+                ALL_PROVIDERS.with(|all| apply_tool_filter(&panel, &all.borrow(), filter.as_str()));
+            }
+        });
+    }
 
     // Timer: alterna/atualiza o popover da bandeja. Clique no icone
     // abre/fecha; clicar fora fecha porque outro app vira o ativo

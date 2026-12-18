@@ -2209,6 +2209,18 @@ def _write_providers_entries(entries):
 def upsert_provider(entry_raw):
     if not isinstance(entry_raw, dict):
         raise ValueError("provider invalido")
+    raw_name = str(entry_raw.get("name") or entry_raw.get("id") or entry_raw.get("provider") or "").strip().lower()
+    # upsert parcial (ex.: UI envia so nome+api_key p/ editar key no card):
+    # mescla com o cadastro existente antes de validar.
+    if entry_raw.get("base_url") is None and raw_name:
+        entries = _read_providers_entries()
+        if raw_name in entries:
+            merged = dict(entries[raw_name])
+            for key in ("base_url", "key_env", "api_key", "label", "timeout"):
+                v = entry_raw.get(key)
+                if v not in (None, ""):
+                    merged[key] = v
+            entry_raw = merged
     parsed = _provider_entry(entry_raw.get("name") or entry_raw.get("id") or entry_raw.get("provider"), entry_raw)
     if not parsed:
         raise ValueError("provedor invalido (confira nome e base_url; o motivo esta no log do proxy)")
