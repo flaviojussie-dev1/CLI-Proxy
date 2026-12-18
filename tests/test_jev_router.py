@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("OPENCODE_BIN", "/bin/echo")
 os.environ.setdefault("MUSE_BIN", "/bin/echo")
 os.environ.setdefault("MUSE_PROXY_KEY_FILE", "/tmp/cli-proxy-test-api-key")
+# Isola os testes da lista curada real da maquina (jev-models.json).
+os.environ["PROXY_JEV_MODELS_FILE"] = os.path.join(tempfile.gettempdir(), "cli-proxy-test-sem-catalogo.json")
+open(os.environ["PROXY_JEV_MODELS_FILE"], "w").close()
 sys.path.insert(0, str(ROOT))
 import proxy as proxy_mod
 

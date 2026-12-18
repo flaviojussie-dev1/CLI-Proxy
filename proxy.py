@@ -2954,6 +2954,36 @@ def _jev_classify_tier(pub, pricing):
     return "balanced"
 
 
+# Modelos que nao conversam (imagem/video/voz/embedding) nunca entram na
+# shortlist do Jev, mesmo que aparecam no catalogo ao vivo.
+_JEV_NON_CHAT_RE = re.compile(
+    r"(^|/|-)(image|video|tts|asr|voice|transcribe|realtime|embed|embedding|"
+    r"rerank|whisper|voicedesign|voiceclone)(-|/|$|\.)", re.IGNORECASE)
+
+
+def _jev_curated_order():
+    # Lista curada opcional (~/.config/cli-proxy/jev-models.json ou
+    # PROXY_JEV_MODELS_FILE): {"cheap": [...], "balanced": [...],
+    # "premium": [...]}. A ordem dentro de cada tier e a preferencia do
+    # roteador. Modelos aqui entram ANTES da enumeracao ao vivo (que continua
+    # funcionando como rede de seguranca para nada-curado).
+    path = os.environ.get("PROXY_JEV_MODELS_FILE", "").strip() \
+        or os.path.expanduser("~/.config/cli-proxy/jev-models.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for tier in ("cheap", "balanced", "premium"):
+        items = data.get(tier)
+        if isinstance(items, list):
+            out[tier] = [str(m).strip() for m in items if str(m).strip()]
+    return out
+
+
 def _jev_tier_candidates(quota):
     # Candidatos = TODOS os modelos que o proxy descobre ao vivo
     # (all_public_model_ids: Muse, Antigravity, OpenCode, Codex, Claude e
@@ -2976,7 +3006,11 @@ def _jev_tier_candidates(quota):
         seen.add(pub)
         buckets[tier].append(pub)
 
-    # Sementes preferidas (ordem = preferencia do roteador dentro do tier).
+    # Lista curada primeiro (ordem = preferencia), depois sementes padrao.
+    for tier in ("cheap", "balanced", "premium"):
+        for pub in _jev_curated_order().get(tier, []):
+            add(tier, pub)
+    # Sementes preferidas padrao (quando nao cobertas pela lista curada).
     free = next((m for m in OPENCODE_MODELS if "-free" in m), None)
     add("cheap", f"opencode/{free}" if free else "opencode")
     add("cheap", "antigravity/flash")
@@ -2985,12 +3019,14 @@ def _jev_tier_candidates(quota):
     add("balanced", "antigravity/pro")
     add("premium", "claude")
     add("premium", "codex")
-    # Enumeracao completa do catalogo vivo.
+    # Enumeracao completa do catalogo vivo (so modelos de chat).
     accepted = len(seen)
     for pub in all_public_model_ids():
         if accepted >= JEV_MAX_CANDIDATES:
             break
         if not pub or is_jev_pseudo(pub) or pub in seen:
+            continue
+        if _JEV_NON_CHAT_RE.search(pub):
             continue
         tier = _jev_classify_tier(pub, model_pricing(pub))
         before = len(seen)
