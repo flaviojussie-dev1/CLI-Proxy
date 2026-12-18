@@ -2292,7 +2292,16 @@ def login_state(name):
             return any(isinstance(v, dict) and v.get("user_email") for v in providers.values())
         if name == "antigravity":
             if AGY_BIN:  # CLI oficial: login proprio (`agy login`)
-                return _has_json_key("~/.gemini/antigravity/cli_auth.json", "token") or os.path.isdir(
+                # v2.30+: credenciais ficam no keyring; o JSON legado nem
+                # existe mais. Detecao oficial: `agy login --status` (cache 5min).
+                if _agy_login_status_cache()["until"] > time.time():
+                    return _agy_login_status_cache()["ok"]
+                try:
+                    ok = os.system(f"'{AGY_BIN}' login --status >/dev/null 2>&1") == 0
+                except Exception:
+                    ok = False
+                _agy_login_status_cache().update(ok=ok, until=time.time() + 300)
+                return ok or _has_json_key("~/.gemini/antigravity/cli_auth.json", "token") or os.path.isdir(
                     os.path.expanduser("~/.config/agy"))
             # sem CLI: logado = o app esta aberto com o hub ativo (o login fica dentro do app)
             return agy_hub() is not None
@@ -2771,6 +2780,13 @@ def provider_api_key(name):
         return direct
     env_name = cfg.get("key_env")
     return os.environ.get(env_name, "").strip() if env_name else ""
+
+
+_AGY_LOGIN_CACHE = {"ok": False, "until": 0}
+
+
+def _agy_login_status_cache():
+    return _AGY_LOGIN_CACHE
 
 
 def provider_configured(name):
