@@ -350,6 +350,7 @@ def jev_status():
             "history_persisted": _history_persistence_active(),
             "history_file": HISTORY_FILE if _history_persistence_active() else "",
             "history_events": len(_HISTORY),
+            "observed": db_observed_costs(),
             "sticky_ttl_s": JEV_STICKY_TTL,
             "router_id": JEV_ROUTER_ID, "stats": jev_stats_snapshot()}
 
@@ -506,11 +507,182 @@ def _load_history():
                 _HISTORY.append(ev)
 
 
+# --- SQLite: historico observado e decisoes do Jev (fail-open) -------------
+# Config continua em JSON (legivel/backup); o DB guarda apenas telemetria:
+# custo real por modelo, latencia e decisoes do roteador p/ auditoria.
+DB_FILE = os.path.expanduser(os.environ.get("PROXY_DB_FILE", "")
+                             or "~/.config/cli-proxy/cli-proxy.db")
+if "pytest" in sys.modules and not os.environ.get("PROXY_DB_FILE", "").strip():
+    DB_FILE = os.path.join(tempfile.gettempdir(), "cli-proxy-test.db")
+_DB_LOCK = threading.Lock()
+_DB_OK = False
+
+
+def _db_connect():
+    import sqlite3
+    conn = sqlite3.connect(DB_FILE, timeout=5)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    return conn
+
+
+def _db_init():
+    global _DB_OK, _DB_CONN
+    if not DB_FILE:
+        return
+    try:
+        parent = os.path.dirname(DB_FILE)
+        if parent:
+            os.makedirs(parent, mode=0o700, exist_ok=True)
+        _DB_CONN = _db_connect()
+        _DB_CONN.executescript("""
+CREATE TABLE IF NOT EXISTS requests (
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL,
+  model_requested TEXT, model_used TEXT, backend TEXT, tier TEXT,
+  input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL,
+  latency_ms REAL, status TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts);
+CREATE INDEX IF NOT EXISTS idx_requests_model ON requests(model_used);
+CREATE TABLE IF NOT EXISTS jev_decisions (
+  id INTEGER PRIMARY KEY, ts REAL NOT NULL, mode TEXT, tier TEXT,
+  suggested TEXT, applied INTEGER, ok INTEGER, latency_ms REAL, error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_jev_ts ON jev_decisions(ts);
+""")
+        _DB_CONN.commit()
+        _DB_OK = True
+        _db_migrate_history()
+    except Exception as exc:
+        # DB e enhancement: proxy segue funcionando sem ele.
+        try:
+            print(f"llm-proxy: sqlite indisponivel ({exc}); seguindo sem DB")
+        except Exception:
+            pass
+        _DB_OK = False
+
+
+def _db_migrate_history():
+    # Migracao unica: importa o history.jsonl existente (uma vez, so se vazio).
+    try:
+        n = _DB_CONN.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+        if n or not os.path.isfile(HISTORY_FILE):
+            return
+        rows = []
+        with open(HISTORY_FILE, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    ev = json.loads(line)
+                except Exception:
+                    continue
+                rows.append(_db_row_from_event(ev))
+        if rows:
+            _DB_CONN.executemany(
+                "INSERT INTO requests (ts, model_requested, model_used, backend, tier,"
+                " input_tokens, output_tokens, cost_usd, latency_ms, status)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+            _DB_CONN.commit()
+            print(f"llm-proxy: sqlite: {len(rows)} evento(s) migrados de history.jsonl")
+    except Exception:
+        pass
+
+
+def _db_row_from_event(ev):
+    usage = ev.get("usage") or {}
+    itok = usage.get("prompt_tokens", usage.get("input_tokens"))
+    otok = usage.get("completion_tokens", usage.get("output_tokens"))
+    cost = ev.get("cost_usd", ev.get("cost"))
+    if cost is None and (itok or otok):
+        pr = model_pricing(str(ev.get("model") or ev.get("model_used") or ""))
+        if pr is not None:
+            try:
+                cost = ((itok or 0) * float(pr.get("input") or 0)
+                        + (otok or 0) * float(pr.get("output") or 0)) / 1_000_000
+            except Exception:
+                cost = None
+    return (float(ev.get("ts") or ev.get("time") or time.time()),
+            str(ev.get("model") or ev.get("model_requested") or "") or None,
+            str(ev.get("model_used") or ev.get("model") or "") or None,
+            str(ev.get("backend") or "") or None,
+            str(ev.get("tier") or "") or None,
+            _db_int(itok), _db_int(otok), _db_float(cost),
+            _db_float(ev.get("latency_ms")), str(ev.get("status") or "") or None)
+
+
+def _db_int(v):
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _db_float(v):
+    try:
+        return float(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def db_record_event(event):
+    if not _DB_OK:
+        return
+    try:
+        row = _db_row_from_event(event)
+        with _DB_LOCK:
+            _DB_CONN.execute(
+                "INSERT INTO requests (ts, model_requested, model_used, backend, tier,"
+                " input_tokens, output_tokens, cost_usd, latency_ms, status)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)", row)
+            _DB_CONN.commit()
+    except Exception:
+        pass  # fail-open: telemetria nunca derruba o proxy
+
+
+def db_record_jev(decision):
+    if not _DB_OK:
+        return
+    try:
+        with _DB_LOCK:
+            _DB_CONN.execute(
+                "INSERT INTO jev_decisions (ts, mode, tier, suggested, applied, ok,"
+                " latency_ms, error) VALUES (?,?,?,?,?,?,?,?)",
+                (time.time(), str(decision.get("mode") or ""),
+                 str(decision.get("tier") or decision.get("actual_tier") or ""),
+                 str(decision.get("suggested_model") or ""), 1 if decision.get("applied") else 0,
+                 1 if decision.get("ok") else 0, _db_float(decision.get("latency_ms")),
+                 str(decision.get("error") or "") or None))
+            _DB_CONN.commit()
+    except Exception:
+        pass
+
+
+def db_observed_costs(days=7):
+    """Custo medio observado por modelo (USD/pedido) nos ultimos N dias."""
+    if not _DB_OK:
+        return {}
+    since = time.time() - days * 86400
+    try:
+        with _DB_LOCK:
+            cur = _DB_CONN.execute(
+                "SELECT model_used, COUNT(*), SUM(cost_usd), AVG(latency_ms)"
+                " FROM requests WHERE ts > ? AND model_used != ''"
+                " GROUP BY model_used", (since,))
+            return {r[0]: {"n": r[1], "cost_usd": round(r[2] or 0.0, 6),
+                           "avg_latency_ms": round(r[3] or 0.0, 1)} for r in cur}
+    except Exception:
+        return {}
+
+
+_DB_CONN = None
+_db_init()
+
+
 def _append_history(event):
     with _HISTORY_LOCK:
         _HISTORY.append(event)
         if len(_HISTORY) > HISTORY_MAX:
             del _HISTORY[:len(_HISTORY) - HISTORY_MAX]
+    db_record_event(event)
     if not _history_persistence_active():
         return
     try:
@@ -3443,6 +3615,7 @@ def _jev_record_decision(decision):
                                              "sticky_hit", "retry_slim", "suggested_free")}
         last["ts"] = time.time()
         _JEV_STATS["last"] = last
+        db_record_jev(last)
 
 
 def _jev_parse_answers(data):

@@ -84,6 +84,18 @@ def main():
             os.chmod(tmp, 0o600)
             os.replace(tmp, CURATED)
 
+    # Custo observado real (SQLite) complementa a classificacao por preco:
+    # um modelo "barato" no catalogo pode sair caro na pratica.
+    try:
+        observed = px.db_observed_costs(days=7)
+        if observed:
+            report["observed_7d"] = observed
+            for item in report["not_curated"]:
+                obs = observed.get(item["model"])
+                if obs:
+                    item["observed_7d"] = obs
+    except Exception:
+        pass
     report["n_not_curated"] = len(report["not_curated"])
     report["n_added"] = len(report["added_to_cheap"])
     os.makedirs(REPORT_DIR, exist_ok=True)
