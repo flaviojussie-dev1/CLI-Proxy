@@ -1378,8 +1378,6 @@ def open_cooldown(backend, model, reason="", retry_after=None):
         # Fixa o cooldown exato (backoff cego reiniciaria antes da hora).
         if "-free" in model.lower() and "opencode" in (backend or "").lower():
             duration = max(duration, 5 * 3600)
-        else:
-            duration = float(retry_after or 0)
         _COOLDOWNS[key] = {"until": now + duration,
                            "reason": str(reason or "")[:160], "count": count,
                            "trigger_model": model, "scope": key[1],
