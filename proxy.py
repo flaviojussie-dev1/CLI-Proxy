@@ -836,6 +836,37 @@ def _deepseek_usd_pace_block(public_id):
     return spent > frac * budget + 0.05 * budget
 
 
+_ZAI_LITE_START = "2027-02-01"  # V2: planos Lite com creditos (antes: 120 prompts/5h)
+
+
+def _zai_pace_block(public_id):
+    """Pacing do z-ai (GLM).
+
+    Fase V1 (hoje): 120 prompts por janela rolante de 5h — trava com 90% para
+    nao estourar. Fase V2 (>= 2027-02-01, planos Lite): 2.000 creditos/5h +
+    10.000 creditos/semana; o pacing semanal (90%) entra em vigor na data.
+    Contagem pelo SQLite (pedidos reais), com folha para pedidos explicitos.
+    """
+    pub = str(public_id or "").lower()
+    if "z-ai/" not in pub:
+        return False
+    from datetime import datetime, timezone
+    lite_start = datetime.fromisoformat(_ZAI_LITE_START + "T00:00:00+00:00").timestamp()
+    v2 = time.time() >= lite_start
+    h5_limit = 2000.0 if v2 else 120.0
+    margin = 0.90  # trava em 90% do limite (folha p/ pedidos explicitos)
+    h5 = db_requests_count("z-ai/", time.time() - 5 * 3600)
+    if h5 >= h5_limit * margin:
+        return True
+    if v2:
+        # janela semanal rolante de 7d
+        week = db_requests_count("z-ai/", time.time() - 7 * 86400)
+        weekly_limit = float(os.environ.get("PROXY_ZAI_WEEKLY_LIMIT", "10000"))
+        if week >= weekly_limit * margin:
+            return True
+    return False
+
+
 def db_probe_last(model, max_age_s=7 * 86400):
     """Ultimo veredito de sonda do modelo, se recente (dedupe semanal)."""
     if not _DB_OK:
@@ -3197,6 +3228,9 @@ def _jev_quota_blocked(public_id, quota):
         return True
     # pacing por USD do plano DeepSeek (recarga deve durar >= 15 dias)
     if _deepseek_usd_pace_block(public_id):
+        return True
+    # pacing do z-ai (GLM): 120 prompts/5h hoje; creditos 5h+semanais na V2
+    if _zai_pace_block(public_id):
         return True
     return False
 
