@@ -3494,7 +3494,8 @@ def _jev_classify_tier(pub, pricing):
 # shortlist do Jev, mesmo que aparecam no catalogo ao vivo.
 _JEV_NON_CHAT_RE = re.compile(
     r"(^|/|-)(image|video|tts|asr|voice|transcribe|realtime|embed|embedding|"
-    r"rerank|whisper|voicedesign|voiceclone)(-|/|$|\.)", re.IGNORECASE)
+    r"rerank|whisper|voicedesign|voiceclone|lyria|imagen|music)(-|/|$|\.)",
+    re.IGNORECASE)
 
 
 def _jev_curated_order():
