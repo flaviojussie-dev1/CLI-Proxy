@@ -2214,7 +2214,21 @@ def upsert_provider(entry_raw):
         raise ValueError("provedor invalido (confira nome e base_url; o motivo esta no log do proxy)")
     name, cfg = parsed
     entries = _read_providers_entries()
-    entries[name] = cfg
+    # MERGE, nao substituicao: preserva campos especiais do cadastro
+    # (only_models, anonymous_free_only, sync_free_live, nota, etc.) que o
+    # formulario da UI nao envia. Campos enviados prevalecem; key vazia
+    # mantem a existente (editar o card sem digitar key nao apaga a chave).
+    prev = entries.get(name) or {}
+    merged = dict(prev)
+    for key in ("base_url", "label", "timeout", "models"):
+        if key in cfg and cfg[key] not in (None, "", []):
+            merged[key] = cfg[key]
+    if cfg.get("key_env"):
+        merged["key_env"] = cfg["key_env"]
+    if cfg.get("api_key"):
+        merged["api_key"] = cfg["api_key"]
+    merged["label"] = cfg.get("label") or prev.get("label") or name
+    entries[name] = merged
     _write_providers_entries(entries)
     _refresh_provider_registry(force=True)
     return {"name": name, "label": cfg["label"], "base_url": cfg["base_url"],
