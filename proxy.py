@@ -1374,6 +1374,10 @@ def open_cooldown(backend, model, reason="", retry_after=None):
             duration = min(max(float(BACKEND_COOLDOWN_S), float(retry_after)), 86400.0)
         elif BACKEND_COOLDOWN_S > 0:
             duration = float(BACKEND_COOLDOWN_S) * (2 ** min(count - 1, 3))
+        # OpenCode free: janela de recuperacao conhecida do provedor = 5h.
+        # Fixa o cooldown exato (backoff cego reiniciaria antes da hora).
+        if "-free" in model.lower() and "opencode" in (backend or "").lower():
+            duration = max(duration, 5 * 3600)
         else:
             duration = float(retry_after or 0)
         _COOLDOWNS[key] = {"until": now + duration,
