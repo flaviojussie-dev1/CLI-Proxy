@@ -708,7 +708,8 @@ def _month_elapsed_fraction():
 
 
 def _codex_monthly_budget():
-    return _env_int("PROXY_CODEX_MONTHLY_BUDGET", 60, 1)
+    return _env_int("PROXY_CODEX_MONTHLY_BUDGET",
+                    _plan_cfg("codex", "orcamento_chamadas", 60), 1)
 
 
 def _codex_monthly_pace_block(public_id):
@@ -748,7 +749,8 @@ def _xiami_plan_window():
     usados no inicio da janela atual (PROXY_XIAOMI_BASELINE_TOKENS)."""
     import calendar as _cal
     from datetime import datetime, timezone
-    reset_raw = os.environ.get("PROXY_XIAOMI_PLAN_RESET", "").strip()
+    cfg = _plans().get("xiaomi-mimo") or {}
+    reset_raw = str(cfg.get("reset") or os.environ.get("PROXY_XIAOMI_PLAN_RESET", "")).strip()
     try:
         reset = datetime.fromisoformat(reset_raw.replace("Z", "+00:00")).timestamp()
     except Exception:
@@ -777,12 +779,14 @@ def _xiaomi_monthly_pace_block(public_id):
     if not (pub.startswith("xiamo-mimo/") or "mimo" in pub.split("/")[-1]):
         return False
     try:
-        budget = float(os.environ.get("PROXY_XIAOMI_MONTHLY_TOKENS", "4100000000"))
-    except ValueError:
+        budget = float(cfg.get("orcamento_tokens",
+                               os.environ.get("PROXY_XIAOMI_MONTHLY_TOKENS", "4100000000")))
+    except (TypeError, ValueError):
         budget = 4_100_000_000.0
     try:
-        baseline = float(os.environ.get("PROXY_XIAOMI_BASELINE_TOKENS", "0"))
-    except ValueError:
+        baseline = float(cfg.get("baseline_tokens",
+                                 os.environ.get("PROXY_XIAOMI_BASELINE_TOKENS", "0")))
+    except (TypeError, ValueError):
         baseline = 0.0
     start, reset = _xiami_plan_window()
     now = time.time()
@@ -812,15 +816,19 @@ def _deepseek_usd_pace_block(public_id):
     pub = str(public_id or "").lower()
     if "deepseek" not in pub:
         return False
+    cfg = _plans().get("deepseek") or {}
     try:
-        budget = float(os.environ.get("PROXY_DEEPSEEK_BUDGET_USD", "1.99"))
-    except ValueError:
+        budget = float(cfg.get("orcamento_usd",
+                               os.environ.get("PROXY_DEEPSEEK_BUDGET_USD", "1.99")))
+    except (TypeError, ValueError):
         budget = 1.99
     try:
-        days = max(1.0, float(os.environ.get("PROXY_DEEPSEEK_MIN_DAYS", "15")))
-    except ValueError:
+        days = max(1.0, float(cfg.get("janela_dias",
+                                      os.environ.get("PROXY_DEEPSEEK_MIN_DAYS", "15"))))
+    except (TypeError, ValueError):
         days = 15.0
-    topup_raw = os.environ.get("PROXY_DEEPSEEK_TOPUP_DATE", "").strip()
+    topup_raw = str(cfg.get("ultima_recarga")
+                    or os.environ.get("PROXY_DEEPSEEK_TOPUP_DATE", "")).strip()
     from datetime import datetime, timezone
     try:
         anchor = datetime.fromisoformat(topup_raw.replace("Z", "+00:00")).timestamp()
@@ -851,9 +859,12 @@ def _zai_pace_block(public_id):
     if "z-ai/" not in pub:
         return False
     from datetime import datetime, timezone
-    lite_start = datetime.fromisoformat(_ZAI_LITE_START + "T00:00:00+00:00").timestamp()
+    cfg_v2 = (_plans().get("z-ai") or {}).get("fase_v2_lite") or {}
+    lite_start = datetime.fromisoformat(
+        str(cfg_v2.get("inicio") or _ZAI_LITE_START) + "T00:00:00+00:00").timestamp()
     v2 = time.time() >= lite_start
-    h5_limit = 2000.0 if v2 else 120.0
+    cfg_v1 = (_plans().get("z-ai") or {}).get("fase_v1") or {}
+    h5_limit = float(cfg_v2.get("creditos_5h", 2000.0)) if v2 else float(cfg_v1.get("limite_prompts_5h", 120.0))
     margin = 0.90  # trava em 90% do limite (folha p/ pedidos explicitos)
     h5 = db_requests_count("z-ai/", time.time() - 5 * 3600)
     if h5 >= h5_limit * margin:
@@ -861,7 +872,7 @@ def _zai_pace_block(public_id):
     if v2:
         # janela semanal rolante de 7d
         week = db_requests_count("z-ai/", time.time() - 7 * 86400)
-        weekly_limit = float(os.environ.get("PROXY_ZAI_WEEKLY_LIMIT", "10000"))
+        weekly_limit = float(cfg_v2.get("creditos_semanais", 10000.0))
         if week >= weekly_limit * margin:
             return True
     return False
@@ -3130,7 +3141,36 @@ JEV_CHEAP_FITS_NO = 0.3
 JEV_TIERS = ("cheap", "balanced", "premium")
 
 
-_WEEKLY_PACE_MARGIN = _env_int("PROXY_WEEKLY_PACE_MARGIN", 10, 0)
+def _weekly_pace_margin():
+    return _env_int("PROXY_WEEKLY_PACE_MARGIN",
+                    _plan_cfg("gemini-antigravity", "margem_percent", 10), 0)
+
+
+_PLANS_CACHE = {"sig": None, "data": {}}
+PLANS_FILE = os.path.expanduser(os.environ.get("PROXY_PLANS_FILE", "")
+                                or "~/.config/cli-proxy/plans.json")
+
+
+def _plans():
+    """Cotas/planos declarativos (~/.config/cli-proxy/plans.json), hot-reload."""
+    try:
+        st = os.stat(PLANS_FILE)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return _PLANS_CACHE["data"]
+    if sig != _PLANS_CACHE["sig"]:
+        try:
+            with open(PLANS_FILE, encoding="utf-8") as fh:
+                _PLANS_CACHE["data"] = json.load(fh)
+        except Exception:
+            pass
+        _PLANS_CACHE["sig"] = sig
+    return _PLANS_CACHE["data"]
+
+
+def _plan_cfg(name, key, default):
+    v = (_plans().get(name) or {}).get(key)
+    return default if v is None else v
 
 
 def _weekly_pace_enabled():
@@ -3212,7 +3252,7 @@ def _jev_quota_blocked(public_id, quota):
                     frac = _weekly_window_elapsed_fraction(bk)
                     if frac is None:
                         continue
-                    if pct > frac * 100.0 + _WEEKLY_PACE_MARGIN:
+                    if pct > frac * 100.0 + _weekly_pace_margin():
                         return True
             return False
         return False
