@@ -2677,6 +2677,7 @@ def _provider_entry(name_raw, entry):
         "label": str(entry.get("label") or name).strip() or name,
         "models": static_models,
         "only_models": bool(entry.get("only_models")),
+        "anonymous_free_only": bool(entry.get("anonymous_free_only")),
     }
 
 
@@ -2969,6 +2970,19 @@ def _fetch_provider_models(name, refresh=False):
             pr = _provider_item_pricing(item)
             if pr is not None:
                 reported[mid] = pr
+        # anonimo: so oferece o que o gateway confirma disponivel AGORA e
+        # que e free de facto (:free/-free no id ou preco 0 declarado).
+        if cfg.get("anonymous_free_only"):
+            def _anon_free(mid):
+                low = mid.lower()
+                return (":free" in low or low.endswith("-free") or low.endswith("/free")
+                        or "auto/free" in low
+                        or (reported.get(mid) or {}).get("input") == 0)
+            before = len(ids)
+            ids = [i for i in ids if _anon_free(i)]
+            if before != len(ids):
+                print(f"llm-proxy: {name}: {before - len(ids)} modelo(s) fora do free anonimo de agora",
+                      file=sys.stderr)
         ids, removed_paid = _filter_paid_models(name, ids, reported, static_ids)
         if removed_paid:
             print(f"llm-proxy: provedor {name}: {len(removed_paid)} modelo(s) nao gratuito(s) removido(s) no fetch "
