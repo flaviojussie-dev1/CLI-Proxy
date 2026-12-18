@@ -3912,10 +3912,10 @@ def _jev_tier_candidates(quota):
     # Sementes preferidas padrao (quando nao cobertas pela lista curada).
     free = next((m for m in OPENCODE_MODELS if "-free" in m), None)
     add("cheap", f"opencode/{free}" if free else "opencode")
-    add("cheap", "antigravity/flash")
+    # antigravity entra SOMENTE via curadoria/lista ao vivo do hub
+    # (sementes fixas viravam modelos fantasmas com o app fechado)
     add("balanced", PUBLIC_MODEL)
     add("balanced", "opencode")
-    add("balanced", "antigravity/pro")
     add("premium", "claude")
     add("premium", "codex")
     # Enumeracao completa do catalogo vivo (so modelos de chat).
